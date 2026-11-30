@@ -680,7 +680,7 @@ Historical OHLCV candlestick data.
 | `7d` | `1h` | ~168 |
 | `30d` | `4h` | ~180 |
 | `1y` | `1d` | ~365 |
-| `all` | finest size within 5000 candles (`1d` until 2029-06-08, then `1w`) | ≤ 5000 |
+| `all` | finest size within 5000 candles (`1d` through 2029-06-07 00:00 UTC, then `1w`) | ≤ 5000 |
 | `start`/`end` window | finest size within 5000 candles | ≤ 5000 |
 
 **Window boundaries (task 0211).** A candle is returned when its bucket's **start time**
