@@ -49,7 +49,30 @@ async fn main() {
     // The paid routes (task 0356), when `X402_PAY_TO` is set. Nothing is read
     // here: the facilitator is asked on the first request to a paid route.
     let x402 = prices_api::x402::Settings::from_env();
-    let app = prices_api::x402::mount(app(&config, state.clone()), x402.as_ref(), &config, state);
-
+    // The resource guard goes on last, over the paid routes too (task 0357).
+    let app = prices_api::x402::mount(app(&config, state.clone()), x402.as_ref(), &config, state)
+        .layer(axum::middleware::from_fn(within_its_resource));
     lambda_http::run(app).await.expect("failed to run Lambda");
+}
+
+/// Refuses a request whose path, once `lambda_http` resolved its dot segments,
+/// left the gateway resource it came through: `/api/../v1/...` would otherwise
+/// reach a keyed route through a keyless resource (task 0357).
+async fn within_its_resource(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use lambda_http::request::RequestContext;
+    if let Some(RequestContext::ApiGatewayV1(context)) = request.extensions().get()
+        && let Some(resource) = context.resource_path.as_deref()
+        && prices_api::common::gateway::left_its_resource(resource, request.uri().path())
+    {
+        tracing::warn!(
+            resource,
+            path = request.uri().path(),
+            "a path left the gateway resource it came through"
+        );
+        return prices_api::common::errors::not_found("no such route");
+    }
+    next.run(request).await
 }
