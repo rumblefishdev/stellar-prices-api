@@ -968,8 +968,10 @@ mod tests {
                 resolve_granularity(None, false, Timeframe::All, 4_074 * DAY),
                 Granularity::D1
             ));
-            // Genesis → 2029-06-08 crosses 5000 days. A fixed `all → 1d`
-            // default would 400 here; the computed grain steps to weekly.
+            // Genesis + 5000 days (2029-06-08). `1d` holds only while the span
+            // is ≤ 4999 days, so the step to weekly is 2029-06-07 00:00:01 UTC.
+            // A fixed `all → 1d` default would 400 here; the computed grain
+            // steps to weekly.
             assert!(matches!(
                 resolve_granularity(None, false, Timeframe::All, OHLCV_MAX_POINTS * DAY),
                 Granularity::W1
