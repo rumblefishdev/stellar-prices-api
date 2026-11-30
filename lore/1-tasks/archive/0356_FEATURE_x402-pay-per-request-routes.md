@@ -2,7 +2,7 @@
 id: "0356"
 title: "Sell three data routes per request through x402 (testnet sandbox)"
 type: FEATURE
-status: active
+status: completed
 assignee: akot
 related_adr: []
 related_tasks: []
@@ -11,6 +11,13 @@ links:
   - "https://github.com/rumblefishdev/stellar-x402/blob/develop/lore/1-tasks/active/0041_FEATURE_example-integrations.md"
   - "https://github.com/rumblefishdev/stellar-x402/tree/develop/packages/sdk/rust"
 history:
+  - date: "2026-11-30"
+    status: completed
+    who: akot
+    note: >
+      Merged as #437 (0cb6f497) after stkrolikiewicz's review: 14 decisions, stage 2 and the
+      crate's open points in Future Work. Tests 9 + 5 (ClickHouse). Not deployed yet; #440 (0357)
+      must reach production first. The live paid run is stellar-x402 0041's.
   - date: "2026-11-27"
     status: active
     who: akot
@@ -49,13 +56,13 @@ listed in its catalog. The keyed routes, API keys, plans and quotas do not chang
 
 ## Acceptance Criteria
 
-- [ ] Without `X402_PAY_TO` the paid paths do not exist
-- [ ] An unpaid request to a paid route answers 402 with the terms and the catalog listing,
+- [x] Without `X402_PAY_TO` the paid paths do not exist
+- [x] An unpaid request to a paid route answers 402 with the terms and the catalog listing,
       with no API key, and the keyed routes still require theirs
-- [ ] A paid request is answered with `PAYMENT-RESPONSE`; an answer with nothing in it, an
+- [x] A paid request is answered with `PAYMENT-RESPONSE`; an answer with nothing in it, an
       off-scope request and any 4xx are not charged
-- [ ] On testnet the sandbox scope holds for every way to name an asset
-- [ ] The gateway serves the paid routes without a key, uncached and throttled; no keyed
+- [x] On testnet the sandbox scope holds for every way to name an asset
+- [x] The gateway serves the paid routes without a key, uncached and throttled; no keyed
       method changes
 
 ## Implementation Notes
