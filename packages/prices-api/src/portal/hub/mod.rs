@@ -173,7 +173,7 @@ mod tests {
     /// The whole of a call fits the invocation: the two loads together,
     /// then the control plane — and for `issue`, the age threshold's read
     /// too, taken out of the control plane's share. The 15 is
-    /// `apiHandler.timeoutSeconds` in `infra/envs/production.json`.
+    /// the portal's own budget, stricter than `apiHandler.timeoutSeconds` (29 s since task 0356, for the paid routes' settlement).
     #[test]
     fn a_call_fits_the_invocation() {
         const LAMBDA_TIMEOUT: Duration = Duration::from_secs(15);

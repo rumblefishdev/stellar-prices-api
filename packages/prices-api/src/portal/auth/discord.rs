@@ -90,8 +90,9 @@ pub const DEFAULT_API_BASE: &str = "https://discord.com/api";
 
 /// Timeout for each Discord call.
 ///
-/// The api-handler's own Lambda timeout is 15s (`production.json`) and API
-/// Gateway's ceiling is 29s, so untimed calls could burn the whole budget and
+/// The portal keeps to a 15 s budget (the api-handler's timeout until task
+/// 0356 raised it to 29 s for the paid routes) and API Gateway's ceiling is
+/// 29 s, so untimed calls could burn the whole budget and
 /// return nothing. A Discord that is slower than this is a Discord that is
 /// down — which the visitor is better told about than left waiting for.
 ///

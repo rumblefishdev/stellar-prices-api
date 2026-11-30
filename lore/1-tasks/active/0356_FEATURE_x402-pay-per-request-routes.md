@@ -99,7 +99,9 @@ listed in its catalog. The keyed routes, API keys, plans and quotas do not chang
    and the crate would only have added `private` to it.
 8. **One greedy gateway resource, not three.** The plan had three resources. One
    `/x402/{proxy+}` gives the prefix one limit per verb, as the design asks, and a later paid
-   route needs no gateway change. An unknown path under it reaches the Lambda, throttled.
+   route needs no gateway change. An unknown path under it reaches the Lambda, throttled, and
+   gets an empty-body `404` (no key gate without `API_KEYS`, so no envelope), and
+   `GET /x402/v1/prices/batch` a `405`. Nothing is charged for either.
 9. **The paid routes are not in the OpenAPI document**, and `verify-openapi-routes.mjs` skips
    the prefix on the gateway side only. A buyer reads the terms from the `402` and the catalog.
 10. **No facilitator API key setting.** Our facilitator asks for one on pubnet only.
@@ -108,12 +110,45 @@ listed in its catalog. The keyed routes, API keys, plans and quotas do not chang
     address, a price, a network or a URL that does not parse. A well-formed wrong value (a
     mistyped facilitator host) leaves the routes in place, and each request to them is a
     `5xx`.
-12. **`prices-production-api-5xx` counts the paid routes too.** While the facilitator cannot be
-    read, each request to a paid route is a `5xx`, with or without a payment: five in five
-    minutes page. The alarm's text says where to look.
+12. **`prices-production-api-5xx` counts the paid routes too, and sees an outage only on cold
+    instances.** Before an instance's first `/supported` read, an outage makes each request to
+    a paid route a `5xx`. After it the crate keeps the answer: unpaid requests get `402` terms,
+    and a `/verify` or `/settle` that cannot reach the facilitator gets `402` (as
+    `@x402/express`); only a timeout or an unreadable answer is a `502`. The facilitator's own
+    uptime checks and alarms (stellar-x402) watch its outages; this alarm does not page the
+    Prices on-call for them. A cold `5xx` carries no `Retry-After`: that is the crate's
+    answer, for stellar-x402.
+13. **One deadline per call, not per request.** The crate bounds each facilitator call (25 s)
+    and nothing bounds their sum: `/supported` (5 s, once), `/verify`, the handler, `/settle`
+    and a second `/settle` after `settlement_pending` can pass API Gateway's 29 s. The buyer
+    then gets `504` while the payment may land, and cannot fetch the answer with it again.
+    Accepted on testnet (stellar-x402 0041's decision 14); a still-pending settlement logs an
+    `error`. Synth refuses `stellar:pubnet` until stage 2 (Future Work) has one deadline.
+14. **The sandbox is checked in the handler, behind the payment layer**, so a request outside
+    it first gets `402` terms, and a paid one costs a `/verify` before the `403 sandbox_scope`.
+    Nothing is charged; a layer in front of the payment one would spare a buyer the signature.
+    Stage 2 lifts the sandbox, so it is not worth a layer now.
 
 ## Future Work
 
-- Pubnet (stage 2): a receiving account on pubnet and who holds it, the facilitator's API key,
-  the sandbox lifted, one deadline across verify, the handler and settle, and the paid routes
-  in the OpenAPI document. It waits for the facilitator to serve pubnet (stellar-x402 0126).
+Stage 2, pubnet. Synth refuses `stellar:pubnet` until it is done. It waits for the
+facilitator to serve pubnet (stellar-x402 0126). It needs:
+
+- **One deadline for the whole paid request**, in the stellar-x402 crate: settle gets what is
+  left, and an answer that was paid for is never lost (decision 13). The facilitator's own
+  settle budget (30 s) has to fit inside it too.
+- The facilitator's API key (a setting, a secret, `Facilitator::with_api_key`), and a receiving
+  account on pubnet with an owner.
+- The sandbox lifted (decision 14 goes with it), and the paid routes in the OpenAPI document
+  with `verify-openapi-routes.mjs` comparing them.
+- Monitoring that tells a facilitator outage from ours (decision 12).
+
+For the stellar-x402 crate, besides the deadline:
+
+- A cold instance that cannot read `/supported` answers `500`/`502` with no `Retry-After`;
+  `503` with `Retry-After` would say the seller is down for now.
+- `PaymentGate::lazy` keeps the first successful `/supported` for the instance's life, even
+  one that does not list the network (`{}` parses): a facilitator fixed in place leaves warm
+  instances answering `500` until they are recycled.
+- A `/settle` that fails in transport after the facilitator received it answers `402
+  settlement_failed` with no transaction, while the transfer may land.
