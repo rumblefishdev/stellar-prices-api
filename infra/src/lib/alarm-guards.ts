@@ -18,23 +18,53 @@ import type { Construct } from 'constructs';
  * offending alarm and its length. It walks the whole `App` (called from
  * `app.ts`), so EventBridgeStack's per-worker `-errors` alarms
  * (`createWorkerLambda`) and any stack added later are measured too — until
- * task 0288 only ObservabilityStack was walked. It reads the resolved CloudFormation property
- * rather than the constructor argument, so descriptions built from tokens or
- * `Fn::Join` are measured as CloudWatch will actually see them.
+ * task 0288 only ObservabilityStack was walked.
+ *
+ * It walks the L1 resources, `CfnAlarm` and `CfnCompositeAlarm`, so an L2
+ * `cloudwatch.Alarm` (whose default child is a `CfnAlarm`), a raw `CfnAlarm`
+ * and a composite alarm are all covered; the 1024 limit is the same for each.
+ *
+ * A description must resolve to a plain string. One built from a token (a
+ * function name, `Fn::Join`) resolves to an intrinsic object whose length
+ * cannot be known until deploy, so it is REFUSED rather than measured — before
+ * PR #435's review it silently counted as 0 and always passed.
  */
 export function assertAlarmDescriptionsFitCloudWatch(scope: Construct): void {
   const MAX = 1024;
-  const tooLong = scope.node
+  const alarms = scope.node
     .findAll()
-    .filter((c): c is cloudwatch.Alarm => c instanceof cloudwatch.Alarm)
-    .map((alarm) => {
-      const cfn = alarm.node.defaultChild as cloudwatch.CfnAlarm;
-      const description = cdk.Stack.of(alarm).resolve(
+    .filter(
+      (c): c is cloudwatch.CfnAlarm | cloudwatch.CfnCompositeAlarm =>
+        c instanceof cloudwatch.CfnAlarm ||
+        c instanceof cloudwatch.CfnCompositeAlarm,
+    )
+    .map((cfn) => {
+      const description = cdk.Stack.of(cfn).resolve(
         cfn.alarmDescription,
       ) as unknown;
-      const length = typeof description === 'string' ? description.length : 0;
-      return { name: cfn.alarmName, length };
-    })
+      return {
+        name: cfn.alarmName ?? cfn.node.path,
+        description,
+      };
+    });
+
+  const unmeasurable = alarms.filter(
+    (a) => a.description !== undefined && typeof a.description !== 'string',
+  );
+  if (unmeasurable.length > 0) {
+    throw new Error(
+      `${unmeasurable.length} CloudWatch alarm description(s) are not plain strings, ` +
+        `so their length against the ${MAX}-character API limit cannot be checked at synth:\n` +
+        unmeasurable.map((a) => `  ${String(a.name)}`).join('\n') +
+        '\nBuild the description from plain strings (no tokens or Fn::Join).',
+    );
+  }
+
+  const tooLong = alarms
+    .map((a) => ({
+      name: a.name,
+      length: typeof a.description === 'string' ? a.description.length : 0,
+    }))
     .filter((a) => a.length > MAX);
 
   if (tooLong.length > 0) {
