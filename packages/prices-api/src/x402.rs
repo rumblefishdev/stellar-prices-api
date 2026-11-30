@@ -29,8 +29,17 @@
 //! ([`Settings::from_env`]).
 //!
 //! The facilitator is asked on the first paid-route request, never at cold
-//! start (`PaymentGate::lazy`): a facilitator outage costs the paid routes a
-//! `5xx` and the keyed routes nothing.
+//! start (`PaymentGate::lazy`), so an outage costs the keyed routes nothing.
+//! What a paid route answers in one depends on the instance:
+//! - before its first successful `/supported` read, every request to a paid
+//!   route is a `5xx` (`500` refused, `502` after the 5 s read times out);
+//! - after it the answer is kept for the instance's life, whatever it lists:
+//!   unpaid requests still get `402` terms, and a payment whose `/verify` or
+//!   `/settle` cannot reach the facilitator gets `402` too (as
+//!   `@x402/express`); only a timeout or an unreadable answer is a `502`.
+//!
+//! So `prices-production-api-5xx` sees an outage only on cold instances. The
+//! facilitator's own uptime and alarms (stellar-x402) are what watch it.
 
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -54,8 +63,13 @@ use crate::common::{cache_control, errors};
 use crate::config::AppConfig;
 use crate::state::AppState;
 
-/// The longest one call to the facilitator may take. A settlement takes about
-/// 6 s; API Gateway gives the whole request 29 s.
+/// The longest ONE call to the facilitator may take; the crate has no deadline
+/// for the whole request. `/supported` (5 s, once), `/verify`, the handler,
+/// `/settle` and a second `/settle` after `settlement_pending` can together
+/// pass API Gateway's 29 s: the buyer then gets `504` while the payment may
+/// land, and the same payment cannot fetch the answer again. A settlement
+/// takes about 6 s, so this is the slow tail, accepted on testnet only
+/// (task 0356's decision 13); pubnet waits for one deadline (the task's Future Work).
 const FACILITATOR_TIMEOUT: Duration = Duration::from_secs(25);
 /// The most assets one sandbox batch may ask for.
 const SANDBOX_BATCH: usize = 5;
@@ -257,6 +271,17 @@ fn log(event: &PaymentEvent<'_>) {
                 .as_ref()
                 .and_then(|answers| answers.get("bazaar"));
             tracing::info!(transaction = %settled.transaction, ?catalog, "x402: payment settled");
+        }
+        // Still pending after the crate's second `/settle`: the transaction
+        // was sent and may land, and the buyer got no answer.
+        PaymentEvent::SettleRefused(settled)
+            if settled.error_reason.as_deref() == Some("settlement_pending")
+                && !settled.transaction.is_empty() =>
+        {
+            tracing::error!(
+                transaction = %settled.transaction,
+                "x402: the payment was sent and may still land; the buyer got no answer"
+            );
         }
         PaymentEvent::SettleRefused(settled) => tracing::warn!(
             reason = ?settled.error_reason,
