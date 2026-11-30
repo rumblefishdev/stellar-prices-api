@@ -645,8 +645,8 @@ mod tests {
     /// membership read and the identity read — has to finish inside the
     /// invocation timeout, or Lambda kills it and the browser gets API
     /// Gateway's bare `502` in place of every screen this module lands on.
-    /// The 15 is `apiHandler.timeoutSeconds` in `infra/envs/production.json`;
-    /// raise either constant, or add a call, and this is what fails first.
+    /// The 15 is the portal's own budget, stricter than `apiHandler.timeoutSeconds` (29 s since task 0356, for the paid routes' settlement);
+    /// raise a constant, or add a call, and this is what fails first.
     ///
     /// Since task 0311 a lazy load of the portal's sources can precede all of
     /// it. It adds no term: it is paid out of the exchange's own
