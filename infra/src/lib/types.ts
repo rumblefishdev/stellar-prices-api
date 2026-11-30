@@ -1,3 +1,5 @@
+import { isAccountAddress } from './strkey.js';
+
 /**
  * Configuration for the shared CI/CD stack (consumed by CicdStack).
  *
@@ -985,15 +987,21 @@ export function validateConfig(config: EnvironmentConfig): void {
   // The handler checks these again and serves no paid route when one is
   // wrong; failing the synth says so before a deploy does.
   const x402 = config.x402;
-  if (x402 !== undefined) {
-    if (!/^[GM][A-Z2-7]{55,68}$/.test(x402.payTo ?? '')) {
+  if (x402 === null || (x402 !== undefined && typeof x402 !== 'object')) {
+    errors.push(
+      `x402 must be an object or absent, got: ${JSON.stringify(x402)}`,
+    );
+  } else if (x402 !== undefined) {
+    if (!isAccountAddress(x402.payTo)) {
       errors.push(
-        `x402.payTo must be a Stellar account address (G… or M…), got: "${x402.payTo}"`,
+        `x402.payTo must be a Stellar account address (G… or M…, checksum included), got: "${x402.payTo}"`,
       );
     }
-    if (!['stellar:testnet', 'stellar:pubnet'].includes(x402.network)) {
+    // Pubnet is stage 2 (task 0356's Future Work): it needs the facilitator's API key and
+    // one deadline for the whole paid request, and neither exists yet.
+    if (x402.network !== 'stellar:testnet') {
       errors.push(
-        `x402.network must be "stellar:testnet" or "stellar:pubnet", got: "${x402.network}"`,
+        `x402.network must be "stellar:testnet" until stage 2 (task 0356's Future Work), got: "${x402.network}"`,
       );
     }
     for (const field of ['priceUsd', 'priceHeavyUsd'] as const) {
