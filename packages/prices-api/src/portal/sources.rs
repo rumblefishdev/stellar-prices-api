@@ -643,9 +643,8 @@ mod tests {
     }
 
     /// A load in front of the slowest routes must still leave the answer
-    /// inside the invocation. The 15 is `apiHandler.timeoutSeconds` in
-    /// `infra/envs/production.json`; the callback's share is pinned in
-    /// `auth::issue`.
+    /// inside the invocation. The 15 is the portal's own budget, stricter than `apiHandler.timeoutSeconds` (29 s since task 0356, for the paid routes' settlement);
+    /// the callback's share is pinned in `auth::issue`.
     #[test]
     fn the_load_budget_fits_in_front_of_every_route() {
         const LAMBDA_TIMEOUT: Duration = Duration::from_secs(15);
@@ -954,7 +953,7 @@ mod hub_tests {
     /// A hub call's first request in an environment waits on the portal's
     /// load and the hub's read, concurrently, and then on the control plane.
     /// Either way it has to finish inside the invocation: the 15 is
-    /// `apiHandler.timeoutSeconds` in `infra/envs/production.json`.
+    /// the portal's own budget, stricter than `apiHandler.timeoutSeconds` (29 s since task 0356, for the paid routes' settlement).
     #[test]
     fn the_hub_budget_fits_beside_the_load_in_front_of_every_route() {
         const LAMBDA_TIMEOUT: Duration = Duration::from_secs(15);
