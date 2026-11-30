@@ -95,7 +95,11 @@
 -- server's default cap of 100 partitions per block fails it with Code 252
 -- (TOO_MANY_PARTS) — on production 2026-09-22, 0286 phase 1 step 5c. The cap is
 -- on one insert BLOCK, not on the table: 131 partitions is well inside
--- ClickHouse's own guidance. 1000 months is 83 years of headroom.
+-- ClickHouse's own guidance. 1000 months from genesis reaches ~2098: about 72
+-- years left. The raised cap has only been exercised on the 1w/1M statements
+-- (all that production runs): a full-range GROUP BY emits many insert blocks,
+-- each touching ~every month, so re-rolling 15m/1h from this file creates
+-- blocks x months small parts. Check `parts_to_delay_insert` before doing that.
 
 INSERT INTO prices.price_ohlcv_15m
     (timestamp, asset_id, quote_asset_id, source,
