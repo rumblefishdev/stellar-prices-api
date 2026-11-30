@@ -245,7 +245,6 @@ for (const [, res] of resources) {
     portalGatewayRoutes.push(`${method} ${path}`);
     continue;
   }
-  if (path.startsWith(X402_PREFIX)) continue;
   // `ANY` maps every verb at once and can never equal an OpenAPI operation
   // key, so it would report as undocumented forever. Skipping it silently
   // would instead hide a mapped route from the check — fail loudly and make
@@ -258,6 +257,10 @@ for (const [, res] of resources) {
     );
     process.exit(1);
   }
+  // AFTER the ANY case, unlike the portal's: the paid routes' throttle is
+  // stated per verb, so collapsing them into `ANY` must fail here, in CI,
+  // rather than at deploy.
+  if (path.startsWith(X402_PREFIX)) continue;
   gatewayRoutes.add(`${method} ${path}`);
 }
 
@@ -376,7 +379,11 @@ if (methodSettingsArms.length !== 2) {
   );
 }
 
-for (const entry of ['...portalSettings', 'apiDocsSettings']) {
+for (const entry of [
+  '...portalSettings',
+  'apiDocsSettings',
+  '...x402Settings',
+]) {
   const missing = methodSettingsArms.filter(
     (arm) => !arm.includes(entry),
   ).length;
