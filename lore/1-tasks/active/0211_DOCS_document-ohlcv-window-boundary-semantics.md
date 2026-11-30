@@ -81,6 +81,6 @@ Branch `docs/0211_document-ohlcv-window-boundary-semantics`, commit `840147fd`.
 
 1. **Also corrected §4.2's auto-granularity table.** It still said `all → 1d`;
    since PR #217 `all` and `start`/`end` windows take the finest size within 5000
-   candles (`1d` until 2029-06-08, then `1w`; see 0253). Same table, same reader.
+   candles (`1d` through 2029-06-07 00:00 UTC, then `1w`; see 0253). Same table, same reader.
 2. **No code change.** The behaviour is right and measured; only its statement
    was missing.
