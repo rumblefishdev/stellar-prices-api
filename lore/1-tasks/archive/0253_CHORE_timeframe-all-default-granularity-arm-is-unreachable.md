@@ -2,7 +2,7 @@
 id: "0253"
 title: "Timeframe::All's default_granularity arm is unreachable — and the value it would return diverges from the computed one in 2029"
 type: CHORE
-status: active
+status: completed
 assignee: okarcz
 related_adr: []
 related_tasks: ["0119", "0246"]
@@ -11,6 +11,14 @@ links:
   - "../../../packages/prices-api/src/assets/queries_ch.rs"
   - "../../../packages/prices-api/src/assets/handlers.rs"
 history:
+  - date: "2026-11-30"
+    status: completed
+    who: okarcz
+    note: >
+      PR #432 merged (d3bee997) after Stan's review, approved. One nit
+      applied: the 1d-to-1w step is 2029-06-07 00:00:01 UTC, not 06-08
+      (f0d1abad; task files fixed on develop in 70d1521d). No response
+      change, so no production check is owed; ships with the next release.
   - date: "2026-11-25"
     status: active
     who: okarcz
@@ -148,6 +156,10 @@ commit `f6998534`.
   (incl. the 2029 step to `1w`), fixed timeframes keep their default, an
   explicit window or `?granularity` wins.
 - No existing test changed. clippy and rustfmt clean.
+- Review (PR #432, Stan): the step to `1w` is 2029-06-07 00:00:01 UTC —
+  `finest_for_span` keeps `1d` only while `span.div_ceil(DAY) < 5000`, i.e. up
+  to 4999 days after genesis. Test comment, PR body and these task files
+  corrected (`f0d1abad`, `70d1521d`); the test itself was already past the step.
 
 ## Design Decisions
 

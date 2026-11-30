@@ -2,7 +2,7 @@
 id: "0302"
 title: "The full-range 1M pre-roll exceeds max_partitions_per_insert_block and cannot run as generated"
 type: CHORE
-status: active
+status: completed
 assignee: okarcz
 related_adr: ["0287"]
 related_tasks: ["0286"]
@@ -13,6 +13,15 @@ links:
   - "../../../packages/prices-clickhouse/schema/preroll.sql"
   - "../../../docs/runbooks/0286-candle-definitions-rollout.md"
 history:
+  - date: "2026-11-30"
+    status: completed
+    who: okarcz
+    note: >
+      PR #433 merged (ef601af3) after Stan's review, approved. Applied:
+      the preroll.sql note now says ~72 years of headroom (to ~2098), and
+      that the raised cap is exercised only on 1w/1M, so a 15m/1h re-roll
+      needs parts_to_delay_insert checked first (71b39001). Probe on
+      production as prices_writer accepted the setting (getSetting = 1000).
   - date: "2026-11-25"
     status: active
     who: okarcz
@@ -89,6 +98,11 @@ approach the cap.
       Not re-run as `prices_admin` on prod: the same setting was accepted from
       `prices_admin` as a URL parameter on 2026-09-22, and a query-level
       `SETTINGS` clause goes through the same settings constraints.
+      ✅ 2026-11-30, review of PR #433: probed on production as
+      `prices_writer` (`CN=prices-ingestion-production`, the user
+      `reingest_0286.py` writes with), read-only —
+      `SELECT getSetting('max_partitions_per_insert_block') SETTINGS max_partitions_per_insert_block = 1000`
+      returned `1000`. No settings constraint caps it for the writer.
 - [x] The generator/file equality test still passes and covers the new clause.
       ✅ `lib.rs` `preroll_sql_is_exactly_the_generators_full_range_inserts` now
       renders with `Some(rollup_sql::FULL_RANGE_SETTINGS)`; 118/118 unit tests.
@@ -122,11 +136,20 @@ Branch `chore/0302_preroll-1m-exceeds-partition-block-cap`, commit `6699881f`.
 
 1. **All six statements, not only 1M.** The test proves each one is refused
    without the clause, so there is nothing to gain from leaving five unrunnable.
-2. **1000, the value the rollout used.** 1000 months is 83 years of history;
-   the cap only guards against an accidental insert that fans out wildly.
+2. **1000, the value the rollout used.** 1000 months from genesis reaches
+   ~2098, about 72 years from now (first written as "83 years", which counted
+   from 2015; corrected in review). The cap only guards against an accidental
+   insert that fans out wildly.
 3. **Bounded pre-rolls untouched.** `preroll-live-gap.sql` and 0286 phase 3
    write one or two months per run; adding the clause there would only hide a
    mistake that widens their bounds.
+4. **Fine tiers warned, not blocked (review of PR #433).** With the cap at
+   1000 a full-range 15m/1h re-roll no longer fails fast with Code 252: a
+   full-range `GROUP BY` emits many insert blocks, each touching ~every month,
+   so it writes blocks × months small parts. Only 1w/1M run in production, so
+   the `preroll.sql` header now says the cap has only been exercised there and
+   that `parts_to_delay_insert` must be checked before a fine-tier re-roll
+   (`71b39001`).
 
 ## Issues Encountered
 

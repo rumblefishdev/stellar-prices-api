@@ -2,7 +2,7 @@
 id: "0288"
 title: "The 1024-character alarm-description synth guard only walks ObservabilityStack — the ten -errors alarms in EventBridgeStack can exceed the CloudWatch cap and fail mid-deploy"
 type: CHORE
-status: active
+status: completed
 assignee: okarcz
 related_adr: []
 related_tasks: ["0223", "0243"]
@@ -11,6 +11,16 @@ links:
   - "../../../infra/src/lib/stacks/observability-stack.ts"
   - "../../../infra/src/lib/lambda-baseline.ts"
 history:
+  - date: "2026-11-30"
+    status: completed
+    who: okarcz
+    note: >
+      PR #435 merged (9ea7b6c0) after Stan's review, approved. Applied
+      (1a7a63b8): a token-built description is refused instead of counted
+      as 0; the walk covers CfnAlarm + CfnCompositeAlarm; new
+      tools/scripts/alarm-guards.test.mjs (4 tests, two red on the old
+      guard). Production synth: 90 alarms, all plain strings, longest 1018.
+      The app.ts call itself stays untested (needs a built infra).
   - date: "2026-11-25"
     status: active
     who: okarcz
@@ -99,6 +109,12 @@ Branch `chore/0288_alarm-description-length-guard-covers-every-stack`, commit `1
 - `app.ts`: `assertAlarmDescriptionsFitCloudWatch(app)` before `app.synth()`.
 - All five production templates are byte-identical before and after. `nx test`
   for the CDK project and `npm run infra:verify-dashboard` pass.
+- Review fixes (PR #435, `1a7a63b8`): `alarm-guards.ts` walks `CfnAlarm` and
+  `CfnCompositeAlarm` and refuses a description that does not resolve to a plain
+  string; `tools/scripts/alarm-guards.test.mjs` (on the infra `node --test`
+  target, guard loaded through Node's type stripping): over-long fails, 1024
+  passes, token refused, raw + composite measured. The last two fail against the
+  pre-review guard. `nx test` 89/89; production synth 90 alarms, longest 1018.
 
 ## Design Decisions
 
@@ -110,6 +126,17 @@ Branch `chore/0288_alarm-description-length-guard-covers-every-stack`, commit `1
    no alarms, so it does not call it.
 2. **No per-stack fallback in ObservabilityStack.** Production synth always goes
    through `createApp`; keeping a second call would only duplicate the walk.
+3. **Refuse token descriptions rather than measure them (review of PR #435).**
+   The moved guard counted an `Fn::Join` description as length 0, so an
+   over-long one passed — contrary to its own doc comment. Summing the literal
+   parts would still guess; refusing is exact, and every description today is a
+   plain string.
+4. **Walk the L1 types.** Every L2 `Alarm` has a `CfnAlarm` child, so filtering
+   on `CfnAlarm`/`CfnCompositeAlarm` covers L2, raw and composite alarms.
+5. **The guard is tested; its call in `app.ts` is not.** `createApp` imports the
+   stacks as `./stacks/*.js`, which resolve only after an infra build, so pinning
+   the call needs a built-infra harness — judged bigger than this task and told
+   to the reviewer. Deleting the call would still stay green today.
 
 ## Issues Encountered
 
