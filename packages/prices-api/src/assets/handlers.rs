@@ -466,8 +466,14 @@ async fn resolve_usd_refs(
      XLM's own\nmarkets against canonical USDC and USDT only. At\n`15m` and `1m` a bucket appears only where XLM traded, and takes the rate of its \
      hour. A\nbucket the rate does not cover is built as above.\n\n\
      The window is `timeframe`, ending \
-     now, or `start`/`end`. A window that would exceed 5000\ncandles at the chosen granularity is \
-     rejected with a 400. `backfill_note` is present only\nfor `timeframe=all` while the \
+     now, or `start`/`end`. A candle is returned when its bucket's start time falls inside \
+     the\nwindow, both ends included: `start=2026-08-14&end=2026-08-19` at `1d` returns six \
+     candles,\n08-14 through 08-19. A `start` inside a bucket leaves that bucket out; an `end` \
+     inside a\nbucket keeps it. The newest candle can be the current bucket, still open. A candle \
+     can also change\nafter its bucket ends: sizes above `1m` are rebuilt from the size below on \
+     a schedule\n(`15m` every minute up to `1w` and `1M` once a day), and an hourly pass rewrites \
+     them up to\n7 days back. A window that would exceed 5000\ncandles \
+     at the chosen granularity is rejected with a 400. `backfill_note` is present only\nfor `timeframe=all` while the \
      historical backfill is still running.",
     params(
         ("asset_identifier" = String, Path, description = "`native`, `CODE:ISSUER` (a classic asset's code and its issuer's `G…` public key) or \
@@ -480,14 +486,14 @@ async fn resolve_usd_refs(
         ("granularity" = Option<Granularity>, Query,
          description = "Bucket size: `1m`, `15m`, `1h`, `4h`, `1d`, `1w` or `1M` (case-sensitive: `1m` is one \
           minute, `1M` one month). Default: the timeframe's own — `1h`→`1m`, `24h`→`15m`, \
-          `7d`→`1h`, `30d`→`4h`, `1y`→`1d`; for `start`/`end` windows and `timeframe=all`, the \
+          `7d`→`1h`, `30d`→`4h`, `1y`→`1d`; when `start` or `end` is given, and for `timeframe=all`, the \
           finest size that keeps the window within 5000 candles"),
         ("start" = Option<String>, Query,
-         description = "Window start, inclusive: `YYYY-MM-DD`, an ISO 8601 date-time (a time without an offset \
+         description = "Window start, inclusive (a bucket counts when its start time is at or after it): `YYYY-MM-DD`, an ISO 8601 date-time (a time without an offset \
           is UTC), or a Unix epoch in seconds (milliseconds when 13 or more digits). Overrides \
           the start of `timeframe`"),
         ("end" = Option<String>, Query,
-         description = "Window end, inclusive, in the same forms (default: now). With `end` alone, the \
+         description = "Window end, inclusive (a bucket counts when its start time is at or before it), in the same forms (default: now). With `end` alone, the \
           `timeframe` window ends there"),
         ("base_currency" = Option<BaseCurrency>, Query,
          description = "`USD` (default) or `XLM`; all-lowercase `usd`/`xlm` are accepted as aliases"),
