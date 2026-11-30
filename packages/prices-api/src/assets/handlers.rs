@@ -463,8 +463,10 @@ async fn resolve_usd_refs(
      now, or `start`/`end`. A candle is returned when its bucket's start time falls inside \
      the\nwindow, both ends included: `start=2026-08-14&end=2026-08-19` at `1d` returns six \
      candles,\n08-14 through 08-19. A `start` inside a bucket leaves that bucket out; an `end` \
-     inside a\nbucket keeps it. The newest candle can be the current bucket, still open: it is \
-     returned\nand keeps changing until the bucket ends. A window that would exceed 5000\ncandles \
+     inside a\nbucket keeps it. The newest candle can be the current bucket, still open. A candle \
+     can also change\nafter its bucket ends: sizes above `1m` are rebuilt from the size below on \
+     a schedule\n(`15m` every minute up to `1w` and `1M` once a day), and an hourly pass rewrites \
+     them up to\n7 days back. A window that would exceed 5000\ncandles \
      at the chosen granularity is rejected with a 400. `backfill_note` is present only\nfor `timeframe=all` while the \
      historical backfill is still running.",
     params(
@@ -478,7 +480,7 @@ async fn resolve_usd_refs(
         ("granularity" = Option<Granularity>, Query,
          description = "Bucket size: `1m`, `15m`, `1h`, `4h`, `1d`, `1w` or `1M` (case-sensitive: `1m` is one \
           minute, `1M` one month). Default: the timeframe's own — `1h`→`1m`, `24h`→`15m`, \
-          `7d`→`1h`, `30d`→`4h`, `1y`→`1d`; for `start`/`end` windows and `timeframe=all`, the \
+          `7d`→`1h`, `30d`→`4h`, `1y`→`1d`; when `start` or `end` is given, and for `timeframe=all`, the \
           finest size that keeps the window within 5000 candles"),
         ("start" = Option<String>, Query,
          description = "Window start, inclusive (a bucket counts when its start time is at or after it): `YYYY-MM-DD`, an ISO 8601 date-time (a time without an offset \
