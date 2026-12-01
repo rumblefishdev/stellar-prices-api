@@ -1,6 +1,6 @@
 ---
 name: stellar-prices-api
-description: Use when you need the USD or XLM price of a Stellar asset — XLM, USDC, any classic CODE:ISSUER asset or Soroban token — current prices, 24h change and volume, OHLCV candles / price history, oracle readings, or many prices in one call. Covers the Rumble Fish Stellar Prices API (prices across SDEX, Soroswap, Aquarius, Phoenix and SushiSwap, with a cross-venue 24h VWAP), its free API key, endpoints, curl recipes and error handling.
+description: Use when you need the USD or XLM price of a Stellar asset — XLM, USDC, any classic CODE:ISSUER asset or Soroban token — current prices, 24h change and volume, OHLCV candles / price history, oracle readings, or many prices in one call. Covers the Rumble Fish Stellar Prices API (prices across SDEX, Soroswap, Aquarius, Phoenix and SushiSwap, with a cross-venue 24h VWAP), its free API key, paying per request with no key through x402 (testnet preview, XLM and USDC), endpoints, curl recipes and error handling.
 license: MIT
 ---
 
@@ -11,6 +11,10 @@ Soroban AMMs: classic assets, XLM and Soroban tokens. Rumble Fish runs it for
 the Stellar ecosystem.
 
 **Free: 100,000 requests/month per key. A key takes about a minute to get.**
+
+**No key? An agent can pay per request** in USDC through x402, with no account:
+a testnet preview that sells XLM and USDC only. See
+[Pay per request](#pay-per-request-x402-testnet-preview).
 
 ## When to use this skill
 
@@ -43,6 +47,8 @@ The official Stellar skills cover what this API does not:
   [Stellar assets](https://skills.stellar.org/skills/assets/SKILL.md)
 - A dApp or frontend that shows these prices (keep the key on its backend) →
   [Frontend & wallets](https://skills.stellar.org/skills/dapp/SKILL.md)
+- x402 in general: paying other APIs, or selling your own →
+  [Agentic payments](https://skills.stellar.org/skills/agentic-payments/SKILL.md)
 
 ## Step 1: get the API key (do this first)
 
@@ -56,16 +62,17 @@ KEY=${STELLAR_PRICES_API_KEY:-$(sed -n 's/^\(export \)*STELLAR_PRICES_API_KEY=//
 [ -n "$KEY" ] && echo "key set" || echo "key missing"
 ```
 
-**If the key is missing, stop and ask the user for it.** Do not call the API
-without a key, and do not guess or invent prices. Tell the user how to get one:
+**If the key is missing, stop and ask the user for it.** Do not call `/v1`
+without a key, and do not guess or invent prices. If the task needs only XLM or
+USDC, you can also offer to [pay per request](#pay-per-request-x402-testnet-preview)
+instead. Tell the user how to get a key:
 
 1. Open https://sorobanscan.com/api/prices-api/?utm_source=stellar-skill
 2. Click **Sign in with Discord**. The account must be a member of the
    [Stellar Developers Discord](https://discord.gg/stellardev), must have passed
    the server's membership screening, and must be older than 5 minutes.
-3. The first sign-in issues the key, free. The dashboard shows it: click
-   **Copy key**. If the dashboard says no key was found, click
-   **Generate API Key**.
+3. On the dashboard's **Prices API** tab, click **Get API Key**: the key is
+   issued, free. Then click **Copy key**. Signing in alone issues no key.
 
 Then have the user export it, e.g. `export STELLAR_PRICES_API_KEY=...`, or put
 it in the project's `.env`.
@@ -77,15 +84,126 @@ it in the project's `.env`.
 > can be left without any key for weeks. It does not fix a 403, a 429 or any
 > other error. Suggest it only when the key has leaked, and tell the user about
 > the wait before they press it. After a regenerate, the dashboard shows the
-> date a new key can be issued; from then on it offers **Get my API key**. That
-> card talks about a key "suspended" for exceeding the quota: after a
-> Regenerate this is expected and is not a penalty.
+> date a new key can be issued; from then on it offers **Get API Key** again.
 
 Handle the key like a secret:
 
 - Never print it, log it, or commit it.
 - Never put it in client-side or browser code. Call the API from a backend and
   read the key from the environment there.
+
+## Pay per request (x402, testnet preview)
+
+Three routes have a keyless twin under `https://prices-api.sorobanscan.com/x402/v1`.
+The caller pays each request in USDC through [x402](https://www.x402.org): the
+first answer is `402` with the terms, the paid retry gets the data, and the
+[stellar-x402 facilitator](https://x402-facilitator.sorobanscan.com) settles the
+payment on Stellar. No key, no account, no XLM for fees.
+
+| Route                            | USDC  |
+| -------------------------------- | ----- |
+| `GET /x402/v1/assets/{id}/price` | 0.001 |
+| `GET /x402/v1/assets/{id}/ohlcv` | 0.005 |
+| `POST /x402/v1/prices/batch`     | 0.005 |
+
+They answer the same JSON as their `/v1` twins. **Today they take testnet
+USDC, so they sell a sandbox** of the mainnet data:
+
+- the assets `native` and
+  `USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN` only;
+- `ohlcv` with `timeframe` `1h` or `24h`, without `start` or `end`;
+- a batch of at most 5 of those assets.
+
+Anything else answers `403 sandbox_scope`. For other assets or for longer
+history, use the free key. Payment in mainnet USDC, with the full scope, comes
+later. A payment is settled only when the route answers below `400`, so a
+refused request costs nothing.
+
+**The payer** is a Stellar testnet account with a USDC trustline and testnet
+USDC from [Circle's faucet](https://faucet.circle.com). The
+[agentic-payments skill](https://skills.stellar.org/skills/agentic-payments/SKILL.md)
+sets one up. Ask the user for its secret key and treat it like the API key:
+never print, log or commit it. Use one that holds only what the user is willing
+to spend.
+
+### With the stellar-x402 MCP tools
+
+If your tools include `call_paid_http` from the
+[stellar-x402 MCP server](https://github.com/rumblefishdev/stellar-x402/tree/develop/apps/mcp-local)
+(set up in Claude Desktop or another MCP client), pay with it:
+
+1. `search_resources` with a query such as `price of a Stellar asset`. Take the
+   item whose `resource` is `https://prices-api.sorobanscan.com/x402/v1/assets/:/price`
+   (`:` stands for the asset), or the `ohlcv` or `prices/batch` one.
+2. `call_paid_http` with `url` set to the concrete address, e.g.
+   `https://prices-api.sorobanscan.com/x402/v1/assets/native/price`, `method`
+   `GET`, and that item as `listing`, whole and unchanged (a trimmed item is
+   refused). The batch is `method` `POST` with `body`
+   `{"assets": ["native", "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"]}`.
+3. The result holds the route's `status` and `body`, and the settlement's
+   `transaction`.
+
+Stay inside the sandbox. The server counts every payment it sends, so a
+request outside it (`403`, nothing settled) still ends as `payment_unknown` and
+uses up the server's daily budget. The `0.005` routes need
+`STELLAR_X402_MAX_PER_CALL` of at least `50000`.
+
+### With a script
+
+Without those tools, run the upstream x402 client from Node 22.12 or newer.
+Install it once, in a directory of its own:
+
+```bash
+npm init -y >/dev/null && npm pkg set type=module
+npm install @x402/fetch@2 @x402/stellar@2
+```
+
+```js
+// pay.mjs: node pay.mjs <url> [JSON body, sent as a POST]
+import {
+  wrapFetchWithPaymentFromConfig,
+  decodePaymentResponseHeader,
+} from '@x402/fetch';
+import { createEd25519Signer } from '@x402/stellar';
+import { ExactStellarScheme } from '@x402/stellar/exact/client';
+
+const secret = process.env.STELLAR_SECRET_KEY;
+if (!secret) throw new Error('STELLAR_SECRET_KEY is not set');
+const [url, body] = process.argv.slice(2);
+const signer = createEd25519Signer(secret, 'stellar:testnet');
+const pay = wrapFetchWithPaymentFromConfig(fetch, {
+  schemes: [
+    { network: 'stellar:testnet', client: new ExactStellarScheme(signer) },
+  ],
+  spendControls: { maxAmountPerPayment: '$0.01' }, // a higher price is refused before signing
+});
+const res = await pay(
+  url,
+  body
+    ? { method: 'POST', headers: { 'content-type': 'application/json' }, body }
+    : {},
+);
+const receipt = res.headers.get('payment-response');
+console.error(
+  `HTTP ${res.status}`,
+  receipt ? decodePaymentResponseHeader(receipt) : '(not settled)',
+);
+console.log(await res.text());
+if (!res.ok) process.exitCode = 1;
+```
+
+The user exports `STELLAR_SECRET_KEY`, or puts it in a `.env` that
+`--env-file-if-exists` reads without printing it. The answer goes to stdout,
+the status and the settlement to stderr:
+
+```bash
+X402=https://prices-api.sorobanscan.com/x402/v1
+USDC=USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN
+
+node --env-file-if-exists=.env pay.mjs "$X402/assets/native/price" | jq '{price_usd, as_of}'
+node --env-file-if-exists=.env pay.mjs "$X402/assets/$USDC/ohlcv?timeframe=24h&granularity=1h" | jq '.data[-3:]'
+node --env-file-if-exists=.env pay.mjs "$X402/prices/batch" "{\"assets\": [\"native\", \"$USDC\"]}" | jq '[.prices[] | {asset, price_usd}]'
+```
 
 ## Basics
 
@@ -94,7 +212,7 @@ Handle the key like a secret:
 | Base URL             | `https://prices-api.sorobanscan.com/v1`                           |
 | Auth header          | `x-api-key: <key>`. `Authorization: Bearer` is rejected with 403. |
 | Spec (no key needed) | `https://prices-api.sorobanscan.com/api-docs-json` (OpenAPI 3.1)  |
-| Human docs           | https://sorobanscan.com/api/prices-api/docs                       |
+| Human docs           | https://sorobanscan.com/api/docs/prices                           |
 
 The spec describes every parameter and field in detail. Fetch it whenever
 something is not covered here.
@@ -262,6 +380,8 @@ done
 | ----------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | 400         | `{"code": "invalid_id" \| "invalid_query" \| "invalid_body", "message": ...}` | `message` names the bad parameter. Fix it; do not retry as-is.                                                                 |
 | 403         | `{"message": "Forbidden"}`                                                    | Missing, wrong or disabled key. Check the key is set and sent as `x-api-key`. Do not suggest Regenerate. No 401 in production. |
+| 402         | Terms in the `PAYMENT-REQUIRED` header                                        | Only on `/x402/v1`: the request's price. An x402 client pays it and retries; nothing is charged until the answer is below 400. |
+| 403         | `{"code": "sandbox_scope", "message": ...}`                                   | Only on `/x402/v1`: outside the testnet sandbox. Not settled. Use the free key for that request.                               |
 | 404         | `{"code": "not_found", "message": ...}`                                       | Unknown asset, one not priced yet, or a wrong path (`"no such route"`). Try `?search=`.                                        |
 | 429         | `{"message": "Too Many Requests"}`                                            | Over 1 request/second. There is no `Retry-After` header: wait at least 1 s and retry.                                          |
 | 429         | `{"message": "Limit Exceeded"}`                                               | Monthly quota spent. Retrying does not help; it resets on the 1st at 00:00 UTC.                                                |
