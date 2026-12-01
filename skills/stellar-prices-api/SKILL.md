@@ -97,7 +97,7 @@ Handle the key like a secret:
 Three routes have a keyless twin under `https://prices-api.sorobanscan.com/x402/v1`.
 The caller pays each request in USDC through [x402](https://www.x402.org): the
 first answer is `402` with the terms, the paid retry gets the data, and the
-[stellar-x402 facilitator](https://x402-facilitator.sorobanscan.com) settles the
+[stellar-x402 facilitator](https://sorobanscan.com/api/x402-facilitator/) settles the
 payment on Stellar. No key, no account, no XLM for fees.
 
 | Route                            | USDC  |
@@ -117,14 +117,17 @@ USDC, so they sell a sandbox** of the mainnet data:
 Anything else answers `403 sandbox_scope`. For other assets or for longer
 history, use the free key. Payment in mainnet USDC, with the full scope, comes
 later. A payment is settled only when the route answers below `400`, so a
-refused request costs nothing.
+refused request costs nothing. Once the payment was sent, though, a `402` that
+carries a `PAYMENT-RESPONSE`, a `502` or a `504` may still settle: check the
+payer's last transaction on a block explorer before paying again.
 
 **The payer** is a Stellar testnet account with a USDC trustline and testnet
 USDC from [Circle's faucet](https://faucet.circle.com). The
 [agentic-payments skill](https://skills.stellar.org/skills/agentic-payments/SKILL.md)
-sets one up. Ask the user for its secret key and treat it like the API key:
-never print, log or commit it. Use one that holds only what the user is willing
-to spend.
+sets one up. Its secret key stays with the user: they put it in the MCP
+server's config, or in `STELLAR_SECRET_KEY` for the script, themselves. Never
+ask for it in the chat, and never print, log or commit it. Use one that holds
+only what the user is willing to spend.
 
 ### With the stellar-x402 MCP tools
 
@@ -380,7 +383,7 @@ done
 | ----------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | 400         | `{"code": "invalid_id" \| "invalid_query" \| "invalid_body", "message": ...}` | `message` names the bad parameter. Fix it; do not retry as-is.                                                                 |
 | 403         | `{"message": "Forbidden"}`                                                    | Missing, wrong or disabled key. Check the key is set and sent as `x-api-key`. Do not suggest Regenerate. No 401 in production. |
-| 402         | Terms in the `PAYMENT-REQUIRED` header                                        | Only on `/x402/v1`: the request's price. An x402 client pays it and retries; nothing is charged until the answer is below 400. |
+| 402         | Terms in the `PAYMENT-REQUIRED` header                                        | Only on `/x402/v1`: the request's price. An x402 client pays it and retries. One after a payment may still settle.             |
 | 403         | `{"code": "sandbox_scope", "message": ...}`                                   | Only on `/x402/v1`: outside the testnet sandbox. Not settled. Use the free key for that request.                               |
 | 404         | `{"code": "not_found", "message": ...}`                                       | Unknown asset, one not priced yet, or a wrong path (`"no such route"`). Try `?search=`.                                        |
 | 429         | `{"message": "Too Many Requests"}`                                            | Over 1 request/second. There is no `Retry-After` header: wait at least 1 s and retry.                                          |
