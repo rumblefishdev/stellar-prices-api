@@ -542,6 +542,13 @@ rejects the request first. A path or method the API does not have is also the ga
 `/assets`, `/assets/{asset_identifier}` and `/price` examples below are production responses
 (2026-09-23 08:08 UTC), the snapshot the published API reference shows; the others are illustrative.
 
+**Pay per request (task 0356).** `price`, `ohlcv` and `prices/batch` also have a keyless twin
+under `/x402/v1/`: no `x-api-key`, the caller pays each request in USDC through x402 and gets the
+same JSON. Without a payment the twin answers `402` with the terms. Payments are in testnet USDC
+today, so the twins sell a sandbox (`native` and USDC, `ohlcv` for `1h` or `24h`, a batch of at
+most 5; anything else is `403 sandbox_scope`, not settled). Settings and the refusals that are
+never charged: [`packages/prices-api/README.md`](../packages/prices-api/README.md).
+
 ### 4.1 Assets
 
 #### `GET /assets`
@@ -1434,7 +1441,8 @@ on ClickHouse, that machinery is not part of the prices-api budget at any traffi
 
 ## 7. Security Considerations
 
-- **API keys** via API Gateway usage plans — required for all public-facing requests
+- **API keys** via API Gateway usage plans — required for every `/v1` request; the `/x402/v1/`
+  twins take a settled x402 payment instead (§4)
 - **Rate limiting** per API key to prevent abuse
 - **Input validation:** Asset identifiers validated against known patterns (G-address: 56 chars
   starting with G, C-address: 56 chars starting with C)
