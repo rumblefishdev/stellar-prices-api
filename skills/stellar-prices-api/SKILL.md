@@ -379,17 +379,17 @@ done
 
 ## Errors and limits
 
-| Status      | Body                                                                          | What to do                                                                                                                     |
-| ----------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| 400         | `{"code": "invalid_id" \| "invalid_query" \| "invalid_body", "message": ...}` | `message` names the bad parameter. Fix it; do not retry as-is.                                                                 |
-| 403         | `{"message": "Forbidden"}`                                                    | Missing, wrong or disabled key. Check the key is set and sent as `x-api-key`. Do not suggest Regenerate. No 401 in production. |
-| 402         | Terms in the `PAYMENT-REQUIRED` header                                        | Only on `/x402/v1`: the request's price. An x402 client pays it and retries. One after a payment may still settle.             |
-| 403         | `{"code": "sandbox_scope", "message": ...}`                                   | Only on `/x402/v1`: outside the testnet sandbox. Not settled. Use the free key for that request.                               |
-| 404         | `{"code": "not_found", "message": ...}`                                       | Unknown asset, one not priced yet, or a wrong path (`"no such route"`). Try `?search=`.                                        |
-| 429         | `{"message": "Too Many Requests"}`                                            | Over 1 request/second. There is no `Retry-After` header: wait at least 1 s and retry.                                          |
-| 429         | `{"message": "Limit Exceeded"}`                                               | Monthly quota spent. Retrying does not help; it resets on the 1st at 00:00 UTC.                                                |
-| 500/502/504 | `{"code": "db_error", ...}`, or a gateway `{"message": ...}`                  | Retry with exponential backoff.                                                                                                |
-| 503         | `{"code": "quote_unavailable", ...}` (ohlcv only)                             | The reference asset for that `base_currency` is not tracked. Do not retry: try the other `base_currency` or tell the user.     |
+| Status      | Body                                                                          | What to do                                                                                                                                                           |
+| ----------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400         | `{"code": "invalid_id" \| "invalid_query" \| "invalid_body", "message": ...}` | `message` names the bad parameter. Fix it; do not retry as-is.                                                                                                       |
+| 403         | `{"message": "Forbidden"}`                                                    | Missing, wrong or disabled key. Check the key is set and sent as `x-api-key`. Do not suggest Regenerate. No 401 in production.                                       |
+| 402         | Terms in the `PAYMENT-REQUIRED` header                                        | Only on `/x402/v1`: the request's price. An x402 client pays it and retries. One after a payment may still settle.                                                   |
+| 403         | `{"code": "sandbox_scope", "message": ...}`                                   | Only on `/x402/v1`: outside the testnet sandbox. Not settled. Use the free key for that request.                                                                     |
+| 404         | `{"code": "not_found", "message": ...}`                                       | Unknown asset, one not priced yet, or a wrong path (`"no such route"`). Try `?search=`.                                                                              |
+| 429         | `{"message": "Too Many Requests"}`                                            | Over 1 request/second. There is no `Retry-After` header: wait at least 1 s and retry.                                                                                |
+| 429         | `{"message": "Limit Exceeded"}`                                               | Monthly quota spent. Retrying does not help; it resets on the 1st at 00:00 UTC.                                                                                      |
+| 500/502/504 | `{"code": "db_error", ...}`, or a gateway `{"message": ...}`                  | Retry with exponential backoff. On `/x402/v1`, a `502` or `504` after the payment was sent may still settle: check the payer's last transaction before paying again. |
+| 503         | `{"code": "quote_unavailable", ...}` (ohlcv only)                             | The reference asset for that `base_currency` is not tracked. Do not retry: try the other `base_currency` or tell the user.                                           |
 
 Each key allows 100,000 requests per month and 1 request per second. The
 monthly quota resets on the 1st at 00:00 UTC. If a project needs more, the user
