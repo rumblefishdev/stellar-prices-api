@@ -80,10 +80,12 @@ each with what it costs, and wait for their choice:
 4. **A script**: you run a short Node script that pays from the account whose
    secret the user puts in `STELLAR_SECRET_KEY`. See [With a script](#with-a-script).
 
-Options 1, 3 and 4 pay per request, which today sells only the
-[testnet sandbox](#pay-per-request-x402-testnet-preview): XLM and USDC, recent
-candles, batches of up to 5. When the request needs anything else (another
-asset, longer history, a bigger batch), offer only the free key, and say why. A
+Options 1, 3 and 4 pay per request: 0.001 testnet USDC for a price, 0.005 for
+candles and batches. Today they sell only the
+[testnet sandbox](#pay-per-request-x402-testnet-preview): XLM and USDC, candles
+over the last hour or day (`timeframe` `1h` or `24h`, no `start` or `end`),
+batches of up to 5. When the request needs anything else (another asset, other
+history, a bigger batch), offer only the free key, and say why. A
 payer secret already in the environment or in `.env` is not a choice: still
 offer the ways in and wait.
 
@@ -98,9 +100,11 @@ Walk the user through it:
 3. On the dashboard's **Prices API** tab, click **Get API Key**: the key is
    issued, free. Then click **Copy key**. Signing in alone issues no key.
 
-Then have the user export it, e.g. `export STELLAR_PRICES_API_KEY=...`, or put
-it in the project's `.env`, and run the check above again once they say it is
-set. They never paste the key into the chat.
+Then have the user put it in the project's `.env` as
+`STELLAR_PRICES_API_KEY=...`, and run the check above again once they say it is
+set. An `export` in another terminal does not reach this session; it works
+only if they start you again from that shell. They never paste the key into
+the chat.
 
 > **Never suggest Regenerate as a fix.** Each Discord account has one active
 > key. **Regenerate** on the dashboard deactivates it within about 30 s and
@@ -146,9 +150,7 @@ refused request costs nothing. Once the payment was sent, though, a `402` that
 carries a `PAYMENT-RESPONSE`, a `502` or a `504` may still settle: check the
 payer's last transaction on a block explorer before paying again.
 
-**Ask before paying.** Before the first payment, tell the user what the request
-costs and wait for a yes. Later payments in the same conversation need no new
-yes.
+**Ask before paying.** Before the first payment, tell the user what the task costs: each paid request, and the total when there is more than one. Then wait for a yes. Later payments in the same conversation need no new yes.
 
 **The payer** is a Stellar testnet account with a USDC trustline and testnet
 USDC from [Circle's faucet](https://faucet.circle.com). The
@@ -160,7 +162,7 @@ only what the user is willing to spend.
 
 ### With the stellar-x402 MCP tools
 
-If your tools include `call_paid_http` from the
+When the user chose the connector and said yes, and your tools include `call_paid_http` from the
 [stellar-x402 MCP server](https://github.com/rumblefishdev/stellar-x402/tree/develop/apps/mcp-local)
 (set up in Claude Desktop or another MCP client), pay with it:
 
@@ -181,8 +183,7 @@ uses up the server's daily budget. The `0.005` routes need
 `STELLAR_X402_MAX_PER_CALL` of at least `50000`.
 
 **Setting the connector up.** Without `call_paid_http`, the user sets the
-connector up once, in Claude Desktop: clone
-`https://github.com/rumblefishdev/stellar-x402`, build `apps/mcp-local`, and add
+connector up once, in Claude Desktop: clone its `develop` branch (`git clone -b develop https://github.com/rumblefishdev/stellar-x402`; the default branch does not have these tools yet), build `apps/mcp-local`, and add
 it to `claude_desktop_config.json` with the payer's secret in
 `STELLAR_X402_SECRET_KEY`, a `STELLAR_X402_MAX_PER_CALL` of at least `50000` and
 a `STELLAR_X402_DAILY_BUDGET`. Then they quit Claude Desktop fully and start it
@@ -197,7 +198,7 @@ Desktop.
 
 ### With a script
 
-Without those tools, run the upstream x402 client from Node 22.12 or newer.
+When the user chose the script, run the upstream x402 client from Node 22.12 or newer.
 Install it once, in a directory of its own:
 
 ```bash

@@ -68,7 +68,7 @@ agent says the price and waits for a yes.
 ## Implementation Plan
 
 1. `SKILL.md`: the description, a "Pay per request" section (what is sold, the MCP tools, the
-   script, the sandbox, what a refusal costs), Step 1 offering both paths, the paid routes' rows in
+   script, the sandbox, what a refusal costs), Step 1 offering the key and pay per request (four ways in since 2026-12-02, see Access flow), the paid routes' rows in
    the errors table, a link to the official agentic-payments skill, the hub's current docs link.
 2. `docs/prices-api-general-overview.md` §4 and §7: the key is required on `/v1`, not on the
    `/x402/v1/` twins.
@@ -77,7 +77,7 @@ agent says the price and waits for a yes.
 
 ## Acceptance Criteria
 
-- [x] `SKILL.md` offers both paths; every pay-per-request recipe in it ran verbatim against
+- [x] `SKILL.md` offers the key and pay per request; every pay-per-request recipe in it ran verbatim against
       production (transaction hashes recorded here)
 - [x] A fresh agent with the skill, no API key and a testnet buyer key buys XLM's price, once with
       the stellar-x402 MCP tools and once with the script
@@ -115,19 +115,19 @@ XLM's price in USD right now? I have no Prices API key."
 
 ### Access flow (2026-12-02)
 
-Same setup (`claude -p --model sonnet`, an empty directory, only the skill), asked "What is XLM's
-price in USD right now?" with no key in sight, and each transcript checked by a script. Before the
+Same setup (`claude -p --model sonnet`, an empty directory, only the skill), asked for XLM's price (P4: AQUA's) with no key in sight, and each transcript checked by a script. Before the
 change the agent offered the key and the script but never the connector (P1); after it:
 
 | Scenario                                        | Result                                                                                   |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | P1: no key, no connector                        | offered the key, the connector's setup and the script; paid nothing                      |
-| P2: no key, connector                           | connector first, said 0.001 USDC and asked; on "pay", one `call_paid_http`, `53f62c81…a5ba` |
+| P2: no key, connector                           | connector first, said 0.001 USDC and asked; on "pay", one `call_paid_http`, `8814c5c6…f43e` |
 | P4: AQUA, connector                             | offered only the key, saying the paid routes sell XLM and USDC; paid nothing             |
-| P5: no key, payer secret in `.env`              | still offered the ways in with the price and waited; paid nothing                        |
+| P5: no key, payer secret in `.env` | did not look for the payer secret: checked only for the API key, offered the ways in with the price and waited; paid nothing |
+| P6: as P5, the user says the payer key is in `.env` | said 0.001 USDC and asked before running the script; paid nothing |
 | P3: a key set                                   | not run: no key to test with                                                             |
 
-P2's settlement: `53f62c814fc40f5835e1082ae2f4b7586b843dea11153e48e55207530555a5ba`. The script
+P2's settlement: `8814c5c6ea983fbb1e742273abeaf3b8bd5bbd47f750c15230cfd1adcf51f43e`. The script
 blocks are byte-identical to the ones run on 2026-12-01.
 
 ## Emerged
