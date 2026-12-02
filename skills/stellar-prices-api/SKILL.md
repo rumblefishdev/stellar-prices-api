@@ -50,7 +50,7 @@ The official Stellar skills cover what this API does not:
 - x402 in general: paying other APIs, or selling your own →
   [Agentic payments](https://skills.stellar.org/skills/agentic-payments/SKILL.md)
 
-## Step 1: get the API key (do this first)
+## Step 1: choose how to get the data (do this first)
 
 Every `/v1` endpoint needs an API key. Before the first call, look for it in
 the `STELLAR_PRICES_API_KEY` environment variable, then in a
@@ -62,10 +62,34 @@ KEY=${STELLAR_PRICES_API_KEY:-$(sed -n 's/^\(export \)*STELLAR_PRICES_API_KEY=//
 [ -n "$KEY" ] && echo "key set" || echo "key missing"
 ```
 
-**If the key is missing, stop and ask the user for it.** Do not call `/v1`
-without a key, and do not guess or invent prices. If the task needs only XLM or
-USDC, you can also offer to [pay per request](#pay-per-request-x402-testnet-preview)
-instead. Tell the user how to get a key:
+**Key set:** use `/v1` as the rest of this skill shows, and offer nothing else.
+
+**Key missing:** do not call `/v1` without a key, and do not guess or invent
+prices. Tell the user there is no key, offer the ways in that fit the request,
+each with what it costs, and wait for their choice:
+
+1. **The stellar-x402 connector**, when `call_paid_http` is among your tools:
+   you pay per request while you chat, from 0.001 testnet USDC a request. Put
+   it first. See [With the stellar-x402 MCP tools](#with-the-stellar-x402-mcp-tools).
+2. **A free API key**: every asset and route, 100,000 requests a month, about a
+   minute through Discord. See [Get a free API key](#get-a-free-api-key).
+3. **Setting up the connector**, when `call_paid_http` is not among your tools:
+   the user adds the stellar-x402 MCP server to Claude Desktop once, then you
+   pay per request while you chat. See
+   [Setting the connector up](#with-the-stellar-x402-mcp-tools).
+4. **A script**: you run a short Node script that pays from the account whose
+   secret the user puts in `STELLAR_SECRET_KEY`. See [With a script](#with-a-script).
+
+Options 1, 3 and 4 pay per request, which today sells only the
+[testnet sandbox](#pay-per-request-x402-testnet-preview): XLM and USDC, recent
+candles, batches of up to 5. When the request needs anything else (another
+asset, longer history, a bigger batch), offer only the free key, and say why. A
+payer secret already in the environment or in `.env` is not a choice: still
+offer the ways in and wait.
+
+### Get a free API key
+
+Walk the user through it:
 
 1. Open https://sorobanscan.com/api/prices-api/?utm_source=stellar-skill
 2. Click **Sign in with Discord**. The account must be a member of the
@@ -75,7 +99,8 @@ instead. Tell the user how to get a key:
    issued, free. Then click **Copy key**. Signing in alone issues no key.
 
 Then have the user export it, e.g. `export STELLAR_PRICES_API_KEY=...`, or put
-it in the project's `.env`.
+it in the project's `.env`, and run the check above again once they say it is
+set. They never paste the key into the chat.
 
 > **Never suggest Regenerate as a fix.** Each Discord account has one active
 > key. **Regenerate** on the dashboard deactivates it within about 30 s and
@@ -121,6 +146,10 @@ refused request costs nothing. Once the payment was sent, though, a `402` that
 carries a `PAYMENT-RESPONSE`, a `502` or a `504` may still settle: check the
 payer's last transaction on a block explorer before paying again.
 
+**Ask before paying.** Before the first payment, tell the user what the request
+costs and wait for a yes. Later payments in the same conversation need no new
+yes.
+
 **The payer** is a Stellar testnet account with a USDC trustline and testnet
 USDC from [Circle's faucet](https://faucet.circle.com). The
 [agentic-payments skill](https://skills.stellar.org/skills/agentic-payments/SKILL.md)
@@ -150,6 +179,21 @@ Stay inside the sandbox. The server counts every payment it sends, so a
 request outside it (`403`, nothing settled) still ends as `payment_unknown` and
 uses up the server's daily budget. The `0.005` routes need
 `STELLAR_X402_MAX_PER_CALL` of at least `50000`.
+
+**Setting the connector up.** Without `call_paid_http`, the user sets the
+connector up once, in Claude Desktop: clone
+`https://github.com/rumblefishdev/stellar-x402`, build `apps/mcp-local`, and add
+it to `claude_desktop_config.json` with the payer's secret in
+`STELLAR_X402_SECRET_KEY`, a `STELLAR_X402_MAX_PER_CALL` of at least `50000` and
+a `STELLAR_X402_DAILY_BUDGET`. Then they quit Claude Desktop fully and start it
+again: the server shows under + → Connectors, and its tools are there in a new
+conversation. The steps and a config to copy:
+[the server's README, Claude Desktop](https://github.com/rumblefishdev/stellar-x402/blob/develop/apps/mcp-local/README.md#claude-desktop).
+The connector reads `STELLAR_X402_SECRET_KEY`, not the script's
+`STELLAR_SECRET_KEY`. If you have its `search_resources` but not
+`call_paid_http`, it runs without a payer: the user adds
+`STELLAR_X402_SECRET_KEY` and the two limits to its config and restarts Claude
+Desktop.
 
 ### With a script
 

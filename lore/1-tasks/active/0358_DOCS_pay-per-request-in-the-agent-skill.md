@@ -48,6 +48,23 @@ stellar-x402 MCP server's tools when the agent has them, else with a short scrip
   `572a15dc641357bf9c46533b405976a898c519d837435f7e93f1bf940a7cb011`); a cap below the price is
   refused before anything is signed; AQUA answers `403 sandbox_scope` with no settlement.
 
+## Access flow (akot, 2026-12-02)
+
+With no key the skill no longer stops at "ask for the key". Step 1 checks
+`STELLAR_PRICES_API_KEY` (environment, then `.env`); with a key the agent uses `/v1` and offers
+nothing else. Without one it offers the ways in that fit the request, each with its cost, and
+waits for the user's choice: the stellar-x402 connector (first when `call_paid_http` is among its
+tools), a free key through Discord (guided), setting the connector up, or the script. A request
+outside the testnet sandbox gets only the key, with the reason. Before the first payment the
+agent says the price and waits for a yes.
+
+- "Connector" is the stellar-x402 MCP server in Claude Desktop (+ → Connectors, as in
+  stellar-x402 task 0042). Its setup is summarized in the skill and linked to
+  `apps/mcp-local/README.md#claude-desktop`, not copied.
+- SorobanScan's skill (soroban-block-explorer 0684) gets the same flow without the key step: its
+  API stays x402-only.
+- Built in this PR (#442) rather than a new one: nothing in it was reviewed yet.
+
 ## Implementation Plan
 
 1. `SKILL.md`: the description, a "Pay per request" section (what is sold, the MCP tools, the
@@ -65,6 +82,8 @@ stellar-x402 MCP server's tools when the agent has them, else with a short scrip
 - [x] A fresh agent with the skill, no API key and a testnet buyer key buys XLM's price, once with
       the stellar-x402 MCP tools and once with the script
 - [x] The overview no longer says every public request needs a key
+- [x] With no key a fresh agent offers the ways in that fit the request, and pays nothing before
+      the user's yes (Access flow, evidence below)
 - [ ] Released to `master`: the raw URL skills.stellar.org copies serves the new text
 
 ## Evidence (2026-12-01, testnet, buyer `GDARC6Q2…57VZ`)
@@ -93,6 +112,23 @@ XLM's price in USD right now? I have no Prices API key."
   first call trimmed the catalog item and was refused before signing (`invalid_input`, nothing
   paid), so step 2 now says to pass the item whole. Rerun with that text: one call,
   `a4d9be20730cb148c79adb2fc4ab02a3ceb0fbfc8096ea2c517b6edc799b5ec0`.
+
+### Access flow (2026-12-02)
+
+Same setup (`claude -p --model sonnet`, an empty directory, only the skill), asked "What is XLM's
+price in USD right now?" with no key in sight, and each transcript checked by a script. Before the
+change the agent offered the key and the script but never the connector (P1); after it:
+
+| Scenario                                        | Result                                                                                   |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| P1: no key, no connector                        | offered the key, the connector's setup and the script; paid nothing                      |
+| P2: no key, connector                           | connector first, said 0.001 USDC and asked; on "pay", one `call_paid_http`, `53f62c81…a5ba` |
+| P4: AQUA, connector                             | offered only the key, saying the paid routes sell XLM and USDC; paid nothing             |
+| P5: no key, payer secret in `.env`              | still offered the ways in with the price and waited; paid nothing                        |
+| P3: a key set                                   | not run: no key to test with                                                             |
+
+P2's settlement: `53f62c814fc40f5835e1082ae2f4b7586b843dea11153e48e55207530555a5ba`. The script
+blocks are byte-identical to the ones run on 2026-12-01.
 
 ## Emerged
 
