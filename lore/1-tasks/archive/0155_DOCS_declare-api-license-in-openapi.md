@@ -2,7 +2,7 @@
 id: "0155"
 title: "Decide and declare the API license — the published OpenAPI document emits an empty license object"
 type: DOCS
-status: active
+status: completed
 assignee: akot
 related_adr: []
 related_tasks: ["0124", "0128"]
@@ -39,6 +39,15 @@ history:
       Activated. The decision is made: the repo is public and #419
       (2026-11-13) added an MIT LICENSE file, so what is left is declaring
       it in Cargo and the OpenAPI document. One PR to develop.
+  - date: 2026-12-02
+    status: completed
+    who: akot
+    note: >
+      Merged as #431 (5b3efd9c) after stkrolikiewicz's approval; CI green. All three
+      criteria met: MIT in the workspace Cargo.toml for all 23 crates, `info.license`
+      `{"name": "MIT", "identifier": "MIT"}`, `info-license-strict` back on with the lint
+      passing; 13 tests in `tests/openapi.rs`. Not deployed yet: production serves the
+      license from the next API deploy. No follow-up tasks.
 ---
 
 # Declare the API license in the OpenAPI document
