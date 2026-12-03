@@ -73,7 +73,7 @@ Rules that are easy to get wrong:
   bump to, and the protocol may not have changed XDR at all (29 did not). The
   cost: a protocol that does change XDR, voted before its crate ships, stays
   green here. That stall shows as frozen candles, which the
-  `rollup-freshness-*` and `ledger-processor-no-invocations` alarms catch.
+  `rollup-freshness-*` alarms catch.
 - **A check that could not complete is red, but opens no issue.** Horizon or
   crates.io being unreachable means nothing was measured. The failure email says
   so; there is no bump to ask for, so the issue is left alone. A watch that
