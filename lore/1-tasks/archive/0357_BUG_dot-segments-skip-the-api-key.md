@@ -2,7 +2,7 @@
 id: "0357"
 title: "A dot segment through a keyless resource skips the API key"
 type: BUG
-status: active
+status: completed
 assignee: akot
 related_adr: []
 related_tasks: ["0356"]
@@ -15,6 +15,13 @@ history:
     note: >
       Created and started. Found in the review of #437 (task 0356) and confirmed on production:
       a keyed route answers with no API key through the portal's keyless `/api/{proxy+}`.
+  - date: "2026-11-30"
+    status: completed
+    who: akot
+    note: >
+      #440 merged (531fdaeb), deployed to production with #437 in release #441 (01127b6b).
+      Checked on production: the dot-segment spellings through `/api/` and `/x402/` answer
+      `404` and the guard logs each; keyed and portal routes answer as before.
 ---
 
 # A dot segment through a keyless resource skips the API key
@@ -50,10 +57,10 @@ route without one answered `403`.
 
 ## Acceptance Criteria
 
-- [ ] A keyed route reached with a dot segment through a keyless resource answers `404` on
+- [x] A keyed route reached with a dot segment through a keyless resource answers `404` on
       production; the same route still answers `403` without a key and `200` with one
-- [ ] The portal under `/api/` and the keyed routes answer as before
-- [ ] `left_its_resource` has unit tests for both sides
+- [x] The portal under `/api/` and the keyed routes answer as before
+- [x] `left_its_resource` has unit tests for both sides
 
 ## Design Decisions
 
@@ -67,5 +74,9 @@ route without one answered `403`.
 
 ## Notes
 
-- After the deploy: the three requests that showed it, plus one keyed request with a key and
-  one portal request, as the evidence for the criteria.
+- Evidence, production, 2026-11-30 after release #441: `..`, `%2e%2e` and `%2E%2E` after
+  `/api/`, and `..` after `/x402/`, answer `404`, each with a `warn` line naming its resource;
+  the keyed route answers `403` without a key; `/api/auth/me` `200`, `/api/auth/login` `303`,
+  `/health` `200`. A keyed request with a key was not sent from here (no key at hand); a
+  request inside its resource passes the guard, shown by the six paid `/x402/v1/` requests of
+  stellar-x402 task 0041's evidence run, all answered `200` with data the same day.

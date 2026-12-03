@@ -466,8 +466,14 @@ async fn resolve_usd_refs(
      XLM's own\nmarkets against canonical USDC and USDT only. At\n`15m` and `1m` a bucket appears only where XLM traded, and takes the rate of its \
      hour. A\nbucket the rate does not cover is built as above.\n\n\
      The window is `timeframe`, ending \
-     now, or `start`/`end`. A window that would exceed 5000\ncandles at the chosen granularity is \
-     rejected with a 400. `backfill_note` is present only\nfor `timeframe=all` while the \
+     now, or `start`/`end`. A candle is returned when its bucket's start time falls inside \
+     the\nwindow, both ends included: `start=2026-08-14&end=2026-08-19` at `1d` returns six \
+     candles,\n08-14 through 08-19. A `start` inside a bucket leaves that bucket out; an `end` \
+     inside a\nbucket keeps it. The newest candle can be the current bucket, still open. A candle \
+     can also change\nafter its bucket ends: sizes above `1m` are rebuilt from the size below on \
+     a schedule\n(`15m` every minute up to `1w` and `1M` once a day), and an hourly pass rewrites \
+     them up to\n7 days back. A window that would exceed 5000\ncandles \
+     at the chosen granularity is rejected with a 400. `backfill_note` is present only\nfor `timeframe=all` while the \
      historical backfill is still running.",
     params(
         ("asset_identifier" = String, Path, description = "`native`, `CODE:ISSUER` (a classic asset's code and its issuer's `G…` public key) or \
@@ -480,14 +486,14 @@ async fn resolve_usd_refs(
         ("granularity" = Option<Granularity>, Query,
          description = "Bucket size: `1m`, `15m`, `1h`, `4h`, `1d`, `1w` or `1M` (case-sensitive: `1m` is one \
           minute, `1M` one month). Default: the timeframe's own — `1h`→`1m`, `24h`→`15m`, \
-          `7d`→`1h`, `30d`→`4h`, `1y`→`1d`; for `start`/`end` windows and `timeframe=all`, the \
+          `7d`→`1h`, `30d`→`4h`, `1y`→`1d`; when `start` or `end` is given, and for `timeframe=all`, the \
           finest size that keeps the window within 5000 candles"),
         ("start" = Option<String>, Query,
-         description = "Window start, inclusive: `YYYY-MM-DD`, an ISO 8601 date-time (a time without an offset \
+         description = "Window start, inclusive (a bucket counts when its start time is at or after it): `YYYY-MM-DD`, an ISO 8601 date-time (a time without an offset \
           is UTC), or a Unix epoch in seconds (milliseconds when 13 or more digits). Overrides \
           the start of `timeframe`"),
         ("end" = Option<String>, Query,
-         description = "Window end, inclusive, in the same forms (default: now). With `end` alone, the \
+         description = "Window end, inclusive (a bucket counts when its start time is at or before it), in the same forms (default: now). With `end` alone, the \
           `timeframe` window ends there"),
         ("base_currency" = Option<BaseCurrency>, Query,
          description = "`USD` (default) or `XLM`; all-lowercase `usd`/`xlm` are accepted as aliases"),
@@ -580,11 +586,7 @@ pub async fn get_ohlcv(
     // instead of 400ing at a granularity the caller never chose, and bare
     // `timeframe=all` self-coarsens instead of hitting a cliff around 2029.
     let explicit_window = start.is_some() || end.is_some();
-    let granularity = match p.granularity {
-        Some(g) => g,
-        None if !explicit_window && !timeframe.is_all() => timeframe.default_granularity(),
-        None => Granularity::finest_for_span(span, OHLCV_MAX_POINTS),
-    };
+    let granularity = resolve_granularity(p.granularity, explicit_window, timeframe, span);
     // `+ 1`: the SQL bounds are inclusive on both ends, so an aligned window
     // spanning exactly N buckets contains N + 1 bucket-start timestamps —
     // counting span/granularity alone would let a 5001-bucket request through
@@ -952,9 +954,73 @@ fn looks_like_utc_offset(t: &str) -> bool {
     }
 }
 
+/// The `/ohlcv` granularity: the caller's, else the timeframe's fixed default,
+/// else (an explicit window, or `all`) the finest that fits the point cap.
+fn resolve_granularity(
+    requested: Option<Granularity>,
+    explicit_window: bool,
+    timeframe: queries_ch::Timeframe,
+    span: u64,
+) -> Granularity {
+    match (requested, timeframe.default_granularity()) {
+        (Some(g), _) => g,
+        (None, Some(g)) if !explicit_window => g,
+        (None, _) => Granularity::finest_for_span(span, OHLCV_MAX_POINTS),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse_time;
+
+    mod granularity {
+        use super::super::{Granularity, OHLCV_MAX_POINTS, resolve_granularity};
+        use crate::assets::queries_ch::Timeframe;
+
+        const DAY: u64 = 86_400;
+
+        #[test]
+        fn all_takes_the_computed_grain_not_a_fixed_default() {
+            // Genesis → 2026-11: under 5000 days, so daily.
+            assert!(matches!(
+                resolve_granularity(None, false, Timeframe::All, 4_074 * DAY),
+                Granularity::D1
+            ));
+            // Genesis + 5000 days (2029-06-08). `1d` holds only while the span
+            // is ≤ 4999 days, so the step to weekly is 2029-06-07 00:00:01 UTC.
+            // A fixed `all → 1d` default would 400 here; the computed grain
+            // steps to weekly.
+            assert!(matches!(
+                resolve_granularity(None, false, Timeframe::All, OHLCV_MAX_POINTS * DAY),
+                Granularity::W1
+            ));
+        }
+
+        #[test]
+        fn fixed_timeframes_keep_their_default_without_a_window() {
+            assert!(matches!(
+                resolve_granularity(None, false, Timeframe::Y1, 365 * DAY),
+                Granularity::D1
+            ));
+            assert!(matches!(
+                resolve_granularity(None, false, Timeframe::H24, DAY),
+                Granularity::M15
+            ));
+        }
+
+        #[test]
+        fn an_explicit_window_or_request_wins() {
+            // `?start=…` with the default `24h` timeframe: computed, not 15m.
+            assert!(matches!(
+                resolve_granularity(None, true, Timeframe::H24, DAY),
+                Granularity::M1
+            ));
+            assert!(matches!(
+                resolve_granularity(Some(Granularity::H4), false, Timeframe::All, 4_074 * DAY),
+                Granularity::H4
+            ));
+        }
+    }
 
     #[test]
     fn parse_time_accepts_common_forms() {

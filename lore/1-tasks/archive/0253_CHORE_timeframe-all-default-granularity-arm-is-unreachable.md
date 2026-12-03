@@ -2,7 +2,7 @@
 id: "0253"
 title: "Timeframe::All's default_granularity arm is unreachable — and the value it would return diverges from the computed one in 2029"
 type: CHORE
-status: active
+status: completed
 assignee: okarcz
 related_adr: []
 related_tasks: ["0119", "0246"]
@@ -11,6 +11,14 @@ links:
   - "../../../packages/prices-api/src/assets/queries_ch.rs"
   - "../../../packages/prices-api/src/assets/handlers.rs"
 history:
+  - date: "2026-11-30"
+    status: completed
+    who: okarcz
+    note: >
+      PR #432 merged (d3bee997) after Stan's review, approved. One nit
+      applied: the 1d-to-1w step is 2029-06-07 00:00:01 UTC, not 06-08
+      (f0d1abad; task files fixed on develop in 70d1521d). No response
+      change, so no production check is owed; ships with the next release.
   - date: "2026-11-25"
     status: active
     who: okarcz
@@ -82,8 +90,8 @@ that one call. So the `All` arm has no route to execution.
 So `all` computes to `1d` — **the same value the dead arm names.** The
 coincidence is why no test and no consumer has ever noticed.
 
-⚠️ **It stops being a coincidence on 2029-06-08**, when the genesis span crosses
-5000 days and `finest_for_span` steps to `1w`. From then on the dead arm and the
+⚠️ **It stops being a coincidence on 2029-06-07 00:00:01 UTC**, when the genesis span passes
+4999 days and `finest_for_span` steps to `1w`. From then on the dead arm and the
 live path would return different grains. That is not a future bug — the arm is
 still unreachable — but it means "they agree, so it doesn't matter" is only true
 for the next ~2.75 years, and a future reader who deletes the guard instead of
@@ -123,7 +131,7 @@ the arm gets a silent behaviour change with a three-year fuse.
 - [x] A test pins that `timeframe=all` with no `?granularity` resolves through
       `finest_for_span`, so the guard cannot be removed silently
       ✅ `handlers.rs` `tests::granularity::all_takes_the_computed_grain_not_a_fixed_default`:
-      `1d` at today's span, `1w` at 5000 days (the 2029-06-08 crossover).
+      `1d` at today's span, `1w` at 5000 days (past the 2029-06-07 00:00:01 UTC step).
 - [x] If the arm is kept, its shadowing is stated in a comment at the arm itself,
       not only at the call site
       ✅ N/A: the arm was deleted. The doc comment on `default_granularity`
@@ -148,6 +156,10 @@ commit `f6998534`.
   (incl. the 2029 step to `1w`), fixed timeframes keep their default, an
   explicit window or `?granularity` wins.
 - No existing test changed. clippy and rustfmt clean.
+- Review (PR #432, Stan): the step to `1w` is 2029-06-07 00:00:01 UTC —
+  `finest_for_span` keeps `1d` only while `span.div_ceil(DAY) < 5000`, i.e. up
+  to 4999 days after genesis. Test comment, PR body and these task files
+  corrected (`f0d1abad`, `70d1521d`); the test itself was already past the step.
 
 ## Design Decisions
 
@@ -157,7 +169,7 @@ commit `f6998534`.
    `unreachable!` or a kept-and-commented arm: `all` really has no fixed
    default, so `None` states the fact and the compiler stops any caller from
    reading one. A kept arm would still name `1d`, which is wrong from
-   2029-06-08; an `unreachable!` would only fail at run time.
+   2029-06-07; an `unreachable!` would only fail at run time.
 2. **Extract `resolve_granularity`.** The handler is async and needs
    ClickHouse; a pure function lets the guard be pinned by a unit test with no
    database. The `is_all()` guard is no longer needed there; `is_all()` stays

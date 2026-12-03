@@ -2,7 +2,7 @@
 id: "0211"
 title: "Document OHLCV window boundary semantics — both start and end are inclusive, measured but stated nowhere"
 type: DOCS
-status: active
+status: completed
 assignee: okarcz
 related_adr: []
 related_tasks: ["0120", "0119"]
@@ -10,6 +10,16 @@ tags: [layer-docs, priority-low, effort-small, milestone-M2, api, docs]
 milestone: 2
 links: []
 history:
+  - date: "2026-11-30"
+    status: completed
+    who: okarcz
+    note: >
+      PR #434 merged (638beb82) after Stan's review, approved on the second
+      pass. Applied (ebc4d055): the "drop a last candle whose timestamp +
+      granularity is after now" client rule was unsafe above 1m, replaced
+      by the coarse tiers' refresh schedule and the 7-day reconcile window;
+      end alone switching to the computed grain is now stated. Docs ship
+      with the next release.
   - date: "2026-11-25"
     status: active
     who: okarcz
@@ -61,7 +71,12 @@ param descriptions state this; 0120's suite initially assumed an exclusive
       `openapi:verify-bundled` and `openapi:lint` pass.
 - [x] Partial-current-bucket behavior documented
       ✅ In the `/ohlcv` description and §4.2: the newest candle can be the open
-      current bucket and changes until it ends; §4.2 adds how a client drops it.
+      current bucket. Corrected in review (PR #434, `ebc4d055`): a candle above
+      `1m` also changes AFTER its bucket ends — coarse sizes are rebuilt from the
+      size below on a schedule (`15m` every minute … `1d` every 4 h, `1w`/`1M`
+      daily) and the hourly reconcile pass rewrites them up to 7 days back — so
+      §4.2 now says a candle is final only once its bucket ended more than 7 days
+      ago, instead of the first version's "drop the last candle" client rule.
 
 ## Implementation Notes
 
@@ -74,6 +89,8 @@ Branch `docs/0211_document-ohlcv-window-boundary-semantics`, commit `840147fd`.
   The mid-bucket case was read from code, not re-measured on production.
 - Files: `packages/prices-api/src/assets/handlers.rs` (description + `start`/`end`
   params), `web/portal/public/openapi.json`, `docs/prices-api-general-overview.md`.
+- Review fixes `ff0a28c1` (2029-06-07 date) and `ebc4d055` (refresh lag, `end`
+  alone); bundled spec re-extracted, `verify-openapi-bundled` and Redocly lint pass.
 
 ## Design Decisions
 
@@ -81,6 +98,11 @@ Branch `docs/0211_document-ohlcv-window-boundary-semantics`, commit `840147fd`.
 
 1. **Also corrected §4.2's auto-granularity table.** It still said `all → 1d`;
    since PR #217 `all` and `start`/`end` windows take the finest size within 5000
-   candles (`1d` until 2029-06-08, then `1w`; see 0253). Same table, same reader.
+   candles (`1d` through 2029-06-07 00:00 UTC, then `1w`; see 0253). Same table, same reader.
 2. **No code change.** The behaviour is right and measured; only its statement
    was missing.
+3. **`end` alone documented as switching the grain (review of PR #434).**
+   `explicit_window` is `start.is_some() || end.is_some()`, so
+   `timeframe=7d&end=…` returns `15m`, not the table's `1h`. Documented as it
+   behaves; whether `end` alone *should* keep the timeframe's default is a
+   separate question, not taken up here.

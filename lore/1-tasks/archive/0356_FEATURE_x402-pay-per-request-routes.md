@@ -8,7 +8,7 @@ related_adr: []
 related_tasks: []
 tags: [layer-backend, priority-medium, effort-medium, api, x402, infra]
 links:
-  - "https://github.com/rumblefishdev/stellar-x402/blob/develop/lore/1-tasks/active/0041_FEATURE_example-integrations.md"
+  - "https://github.com/rumblefishdev/stellar-x402/tree/develop/lore/1-tasks/archive/0041_FEATURE_example-integrations"
   - "https://github.com/rumblefishdev/stellar-x402/tree/develop/packages/sdk/rust"
 history:
   - date: "2026-11-30"
