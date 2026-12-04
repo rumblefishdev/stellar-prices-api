@@ -69,10 +69,8 @@
 /// `prices-{env}-ch-disk-free` alarm.
 pub const DISK_FREE_PERCENT_METRIC: &str = "ClickHouseDiskFreePercent";
 
-/// Absolute free-bytes metric. Not alarmed on — it exists so the graph next to
-/// the alarm answers "how much room is that?" without arithmetic, and so a
-/// future absolute-floor alarm has a datum to read.
-pub const DISK_FREE_BYTES_METRIC: &str = "ClickHouseDiskFreeBytes";
+// No absolute free-bytes metric since task 0347: no alarm or dashboard read
+// `ClickHouseDiskFreeBytes`. Percent × the volume's capacity gives the bytes.
 
 /// Free-space floor, in percent, below which the alarm fires.
 ///
@@ -112,7 +110,6 @@ pub struct DiskUsage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiskUnit {
     Percent,
-    Bytes,
 }
 
 /// One CloudWatch datum about the ClickHouse host's disk.
@@ -153,18 +150,11 @@ pub fn free_percent(usage: &DiskUsage) -> Option<f64> {
 /// `None` propagates the unreadable-capacity case from [`free_percent`].
 pub fn disk_metrics(usage: &DiskUsage) -> Option<Vec<DiskMetric>> {
     let percent = free_percent(usage)?;
-    Some(vec![
-        DiskMetric {
-            name: DISK_FREE_PERCENT_METRIC,
-            value: percent,
-            unit: DiskUnit::Percent,
-        },
-        DiskMetric {
-            name: DISK_FREE_BYTES_METRIC,
-            value: usage.available_bytes as f64,
-            unit: DiskUnit::Bytes,
-        },
-    ])
+    Some(vec![DiskMetric {
+        name: DISK_FREE_PERCENT_METRIC,
+        value: percent,
+        unit: DiskUnit::Percent,
+    }])
 }
 
 /// Publish disk data to CloudWatch under [`crate::METRIC_NAMESPACE`], tagged
@@ -208,7 +198,6 @@ pub async fn publish_disk(
                 .value(m.value)
                 .unit(match m.unit {
                     DiskUnit::Percent => StandardUnit::Percent,
-                    DiskUnit::Bytes => StandardUnit::Bytes,
                 })
                 .dimensions(env_dim.clone())
                 .build()
@@ -308,14 +297,11 @@ mod tests {
     }
 
     #[test]
-    fn publishes_percent_and_bytes() {
+    fn publishes_percent_only() {
         let m = disk_metrics(&measured_2026_08_17()).expect("capacity readable");
-        assert_eq!(m.len(), 2);
+        assert_eq!(m.len(), 1);
         assert_eq!(m[0].name, DISK_FREE_PERCENT_METRIC);
         assert_eq!(m[0].unit, DiskUnit::Percent);
-        assert_eq!(m[1].name, DISK_FREE_BYTES_METRIC);
-        assert_eq!(m[1].unit, DiskUnit::Bytes);
-        assert_eq!(m[1].value, 462_320_000_000.0);
     }
 
     #[test]

@@ -324,7 +324,7 @@ async fn disk_query_executes_and_deserializes() {
     );
 
     let metrics = disk_metrics(&usage).expect("readable capacity publishes metrics");
-    assert_eq!(metrics.len(), 2);
+    assert_eq!(metrics.len(), 1); // percent only since task 0347
     assert_eq!(metrics[0].name, DISK_FREE_PERCENT_METRIC);
     assert_eq!(metrics[0].value, pct);
 }

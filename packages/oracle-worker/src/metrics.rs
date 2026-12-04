@@ -30,9 +30,12 @@
 //!
 //! | state | signal |
 //! |---|---|
-//! | never invoked | **no datapoint at all** — the `-no-invocations` alarm's job |
-//! | ran, wrote nothing | `OracleRuns=1`, `OracleFailedRuns=0`, `OracleRowsWritten=0` |
-//! | ran, failed | `OracleRuns=1`, `OracleFailedRuns=1` |
+//! | never invoked | **no datapoint at all** — `-dark-feed` fires (missing is breaching; task 0346) |
+//! | ran, wrote nothing | AWS/Lambda `Invocations`, no `Errors`; `OracleRowsWritten=0` |
+//! | ran, failed | AWS/Lambda `Errors`; `OracleRowsWritten=0` |
+//!
+//! Runs and failed runs were custom series until task 0347; they repeated
+//! AWS/Lambda `Invocations` and `Errors` and nothing read them.
 //!
 //! No pass-duration metric is published. The oracle Lambda does exactly one
 //! thing per invocation, so `AWS/Lambda` `Duration` already measures the pass
@@ -64,26 +67,14 @@ pub struct Metric {
 
 /// Map a completed pass's [`OracleStats`] to its CloudWatch metrics.
 ///
-///   * `OracleRuns` — always `1`. Published on **every** completed pass,
-///     including one that wrote nothing, so "ran and found nothing" is a
-///     datapoint rather than silence and only "never invoked" is missing data.
 ///   * `OracleRowsWritten` — rows written to `oracle_prices` this pass. **The
 ///     dark-feed series.** Sustained zero is the symptom that catches every
 ///     cause, including ones not yet imagined; alarm on this one first.
 ///   * `OracleTimestampRejected` — readings refused by the 0227 plausibility
-///     guard. Kept as its own series precisely because it must not be read off
-///     `OracleRowsSkipped`: a Reflector unit change would arrive there as a
-///     handful of extra skips among ordinary fetch failures and look like
-///     nothing at all. Here, any non-zero value names the cause directly.
-///   * `OracleRowsSkipped` — every reading that produced no row, for **any**
-///     reason: no price, a failed fetch, or a rejected timestamp. A superset of
-///     `OracleTimestampRejected`, not a disjoint bucket — it keeps the meaning
-///     the existing log line and Lambda response already give it, and narrowing
-///     it here would silently change a shipped contract to save a metric that
-///     is published separately anyway.
-///   * `OracleSymbolsQueried` — the denominator. Without it, `RowsWritten = 3`
-///     is unreadable: it could be a healthy pass over 3 tracked symbols or a
-///     collapsed one over 30.
+///     guard. Its own series because, among the pass's ordinary skips, a
+///     Reflector unit change would look like nothing at all. Here, any
+///     non-zero value names the cause directly. The skip total and the symbols
+///     queried are in the log line and the Lambda response only (task 0347).
 ///   * `OracleUsdRatesSnapshotted` — rows copied into `prices.usd_rate` for the
 ///     PEG set, canonical USDC (task 0167). Zero is normal on a steady-state
 ///     pass, which is exactly why it needs a series rather than an alarm:
@@ -93,8 +84,6 @@ pub struct Metric {
 ///     measured set must not be folded in (task 0228).
 ///   * `OracleMeasuredRatesSnapshotted` — the same for the MEASURED set, the
 ///     native asset (task 0228). The same zero-forever shape is its failure.
-///   * `OracleFailedRuns` — `0` here, `1` in [`failure_metrics`]. See the
-///     module docs' three-state table.
 pub fn pass_metrics(stats: &OracleStats) -> Vec<Metric> {
     let count = |name: &'static str, value: f64| Metric {
         name,
@@ -102,11 +91,7 @@ pub fn pass_metrics(stats: &OracleStats) -> Vec<Metric> {
         unit: Unit::Count,
     };
     vec![
-        count("OracleRuns", 1.0),
-        count("OracleFailedRuns", 0.0),
-        count("OracleSymbolsQueried", stats.queried as f64),
         count("OracleRowsWritten", stats.written as f64),
-        count("OracleRowsSkipped", stats.skipped as f64),
         count("OracleTimestampRejected", stats.timestamp_rejected as f64),
         count("OracleUsdRatesSnapshotted", stats.rates_snapshotted as f64),
         count(
@@ -137,8 +122,6 @@ pub fn failure_metrics(rejected: usize) -> Vec<Metric> {
         unit: Unit::Count,
     };
     vec![
-        count("OracleRuns", 1.0),
-        count("OracleFailedRuns", 1.0),
         count("OracleRowsWritten", 0.0),
         count("OracleTimestampRejected", rejected as f64),
     ]
@@ -211,19 +194,12 @@ mod tests {
         };
         let m = pass_metrics(&stats);
 
-        assert_eq!(by(&m, "OracleSymbolsQueried").value, 30.0);
         assert_eq!(by(&m, "OracleRowsWritten").value, 27.0);
         assert_eq!(by(&m, "OracleUsdRatesSnapshotted").value, 12.0);
-        // The rejection is its own series AND still counted in the general
-        // skip total — the two are a subset relation, not disjoint buckets.
-        assert_eq!(by(&m, "OracleRowsSkipped").value, 3.0);
         assert_eq!(by(&m, "OracleTimestampRejected").value, 1.0);
-        // A completed pass always reports itself, so an idle pass is a
-        // datapoint rather than silence.
-        assert_eq!(by(&m, "OracleRuns").value, 1.0);
-        assert_eq!(by(&m, "OracleFailedRuns").value, 0.0);
         assert_eq!(by(&m, "OracleMeasuredRatesSnapshotted").value, 0.0);
-        assert_eq!(m.len(), 8);
+        // Runs, failures, skips and symbols queried are not series (task 0347).
+        assert_eq!(m.len(), 4);
     }
 
     /// 0228 review finding 1. The measured set (XLM) snapshots rows on every
@@ -268,14 +244,11 @@ mod tests {
         assert_eq!(written.unit, Unit::Count);
         // …and the cause is named on its own series, not buried in the skips.
         assert_eq!(by(&m, "OracleTimestampRejected").value, 30.0);
-        // The pass itself succeeded — this is precisely the state that reads as
-        // healthy everywhere else.
-        assert_eq!(by(&m, "OracleFailedRuns").value, 0.0);
     }
 
     /// A single rejection among otherwise healthy readings must still be
-    /// visible. Read off `OracleRowsSkipped` alone this is 3 vs 2 — noise;
-    /// on its own series it is a step off zero.
+    /// visible. Read off the skip total alone this is 3 vs 2 — noise; on its
+    /// own series it is a step off zero.
     #[test]
     fn one_rejection_is_visible_apart_from_ordinary_skips() {
         let healthy = OracleStats {
@@ -302,16 +275,13 @@ mod tests {
         );
     }
 
-    /// A failed run is a datapoint, not silence — otherwise it is
-    /// indistinguishable from an invocation that never happened.
+    /// A failed run wrote nothing, and the dark-feed alarm must see that as a
+    /// breaching zero, not as missing data.
     #[test]
-    fn a_failed_run_is_a_datapoint_not_silence() {
+    fn a_failed_run_publishes_an_explicit_zero_written() {
         let m = failure_metrics(0);
-        assert_eq!(by(&m, "OracleRuns").value, 1.0);
-        assert_eq!(by(&m, "OracleFailedRuns").value, 1.0);
-        // It wrote nothing, and the dark-feed alarm must see that as a breach.
         assert_eq!(by(&m, "OracleRowsWritten").value, 0.0);
-        assert_eq!(m.len(), 4);
+        assert_eq!(m.len(), 2);
     }
 
     /// A pass that refused a reading and THEN died must still report the
@@ -324,17 +294,13 @@ mod tests {
     fn a_failed_run_still_reports_rejections_it_had_already_measured() {
         let m = failure_metrics(2);
         assert_eq!(by(&m, "OracleTimestampRejected").value, 2.0);
-        assert_eq!(by(&m, "OracleFailedRuns").value, 1.0);
     }
 
-    /// Both mappings must agree on the two series that carry the three-state
-    /// distinction, or an alarm gating on them reads one shape from success and
-    /// another from failure.
+    /// Both mappings publish the dark-feed series, or the alarm reads one
+    /// shape from success and another from failure.
     #[test]
-    fn both_mappings_publish_runs_and_failed_runs() {
+    fn both_mappings_publish_rows_written() {
         for m in [pass_metrics(&OracleStats::default()), failure_metrics(0)] {
-            assert_eq!(by(&m, "OracleRuns").value, 1.0);
-            assert!(m.iter().any(|x| x.name == "OracleFailedRuns"));
             assert!(m.iter().any(|x| x.name == "OracleRowsWritten"));
         }
     }

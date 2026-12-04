@@ -23,11 +23,6 @@ pub mod alarm_digest;
 /// and the alarm wiring in `infra/`.
 pub const METRIC_NAMESPACE: &str = "Prices/Mtls";
 
-/// Per-role metric (dimensioned by `Role`): days remaining on that role's
-/// client cert. Forensic — lets an operator see which identity is closest to
-/// expiry.
-pub const PER_ROLE_METRIC: &str = "DaysToNotAfter";
-
 /// Aggregate metric (Environment-only dimension): the minimum days-to-NotAfter
 /// across all probed certs. The cert-expiry alarm watches this single value so
 /// one alarm covers "either cert is close to expiry".
@@ -100,9 +95,10 @@ pub fn min_days(samples: &[RoleDays]) -> Option<f64> {
     samples.iter().map(|s| s.days).reduce(f64::min)
 }
 
-/// Publish per-role `DaysToNotAfter` (dimensioned `Environment` + `Role`) and
-/// the aggregate `MinDaysToNotAfter` (`Environment` only) to CloudWatch under
-/// [`METRIC_NAMESPACE`], in one `PutMetricData` call.
+/// Publish the aggregate `MinDaysToNotAfter` (`Environment` only) to
+/// CloudWatch under [`METRIC_NAMESPACE`]. The per-role `DaysToNotAfter` series
+/// went in task 0347: nothing read it, and each role's days are in the
+/// "cert days-to-NotAfter" log line.
 #[cfg(feature = "lambda")]
 pub async fn publish(
     client: &aws_sdk_cloudwatch::Client,
@@ -111,38 +107,21 @@ pub async fn publish(
 ) -> Result<(), aws_sdk_cloudwatch::Error> {
     use aws_sdk_cloudwatch::types::{Dimension, MetricDatum, StandardUnit};
 
-    if samples.is_empty() {
+    let Some(min) = min_days(samples) else {
         return Ok(());
-    }
-
+    };
     let env_dim = Dimension::builder()
         .name("Environment")
         .value(environment)
         .build();
-
-    let mut data: Vec<MetricDatum> = samples
-        .iter()
-        .map(|s| {
-            MetricDatum::builder()
-                .metric_name(PER_ROLE_METRIC)
-                .value(s.days)
-                .unit(StandardUnit::None)
-                .dimensions(env_dim.clone())
-                .dimensions(Dimension::builder().name("Role").value(&s.role).build())
-                .build()
-        })
-        .collect();
-
-    if let Some(min) = min_days(samples) {
-        data.push(
-            MetricDatum::builder()
-                .metric_name(MIN_METRIC)
-                .value(min)
-                .unit(StandardUnit::None)
-                .dimensions(env_dim.clone())
-                .build(),
-        );
-    }
+    let data = vec![
+        MetricDatum::builder()
+            .metric_name(MIN_METRIC)
+            .value(min)
+            .unit(StandardUnit::None)
+            .dimensions(env_dim)
+            .build(),
+    ];
 
     client
         .put_metric_data()

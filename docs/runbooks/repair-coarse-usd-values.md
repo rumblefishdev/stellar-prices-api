@@ -377,21 +377,21 @@ data, since cleanup has dropped the older partition — harmless).
 - `CoarseSweepTableFailures` — tables whose pass **errored** this run. **Alarm on
   `> 0`** — the dead-sweep signal. Config skips are deliberately excluded so a
   benign typo can't false-fire it.
-- `CoarseSweepRuns` / `CoarseSweepFailedRuns` (task 0218) — every completed run
-  reports itself, so the three states are distinguishable: **no datapoint at
-  all** = never ran (the `-no-invocations` alarm treats missing data as
-  breaching), `Runs=1 FailedRuns=0` = ran, `Runs=1 FailedRuns=1` = ran and failed.
-- `CoarseSweepDeadlineHit` / `CoarseSweepDurationMs` / `CoarseSweepTablesSwept`
-  (task 0218) — a run cut short by its wall-clock budget. A sustained `1` means
+- `CoarseSweepDeadlineHit` / `CoarseSweepTablesSwept` (task 0218) — a run cut
+  short by its wall-clock budget. A sustained `1` means
   `COARSE_SWEEP_TIME_BUDGET_SECS` is too small for the backlog, and tables at the
   tail of the list are being deferred every run.
+- Whether it ran, failed, and how long it took: `AWS/Lambda` `Invocations`,
+  `Errors` and `Duration` on `prices-<env>-coarse-sweep` (task 0347 dropped the
+  custom `CoarseSweepRuns`, `FailedRuns` and `DurationMs`, which repeated them).
+  No invocations at all = never ran, which the `-no-invocations` alarm catches.
 
 ⚠️ Since 0218 the sweep has its **own** `prices-<env>-coarse-sweep-errors`,
 `-duration-near-timeout` and `-no-invocations` alarms. The enrichment worker's
 `-errors` alarm no longer has anything to do with the sweep in either direction.
 
-- `CoarseSweepTablesSkipped` — non-coarse names left in the config. Informational
-  hygiene, not an alarm series.
+- Non-coarse names left in the config: the `tables_skipped` field of the
+  `coarse sweep complete` log line (no metric since task 0347).
 
 > No `CoarseSweepRowsRemaining` metric is published: the trailing window's
 > `zeros_after` is dominated by the permanent multi-million exotic `no_reference`

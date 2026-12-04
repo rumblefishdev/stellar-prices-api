@@ -72,8 +72,8 @@
 // published stable crate is WAITING, not BEHIND. There is nothing to bump to,
 // and the protocol may not have changed XDR at all (29 did not). A protocol
 // that DOES change XDR and is voted before its crate ships stays green here;
-// that stall shows as frozen candles, which the rollup-freshness and
-// ledger-processor-no-invocations alarms catch within the hour.
+// that stall shows as frozen candles, which the rollup-freshness alarms
+// catch within the hour.
 //
 // "A crate for protocol N" means a major ABOVE ours and NOT ABOVE N (task
 // 0330). Upstream skipped 29: crates.io went 28.0.1 → 30.0.0, and 30.0.0
@@ -334,8 +334,8 @@ if (behind || pinned < network.supported) {
           ? [
               'Mainnet has voted, but there is no crate to bump to: either the',
               'protocol changed no XDR (29 kept the XDR of 28) or the crate is late.',
-              'A real decode wall shows as frozen candles — the rollup-freshness and',
-              'ledger-processor-no-invocations alarms. The watch fails and opens an',
+              'A real decode wall shows as frozen candles — the rollup-freshness',
+              'alarms. The watch fails and opens an',
               `issue the day a stable stellar-xdr ${needed}.x appears on crates.io,`,
               'or core supports a protocol whose crate is published.',
             ]

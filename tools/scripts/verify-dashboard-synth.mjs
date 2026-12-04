@@ -294,6 +294,46 @@ if (opsAlarms) {
   }
 }
 
+// -- 3d. within the free tier's 50 metrics (task 0347) -----------------------
+/**
+ * The account's free tier is 3 dashboards of up to 50 metrics each; over that,
+ * the dashboard costs $3 a month. Counts each distinct
+ * [namespace, name, dimensions…] row, expanding the `"..."` shorthand.
+ */
+const DASHBOARD_METRIC_LIMIT = 50;
+let dashboardMetrics = 0;
+{
+  const parsed = JSON.parse(
+    typeof rawBody === 'string'
+      ? rawBody
+      : rawBody['Fn::Join'][1]
+          .map((x) => (typeof x === 'string' ? x : 'TOKEN'))
+          .join(''),
+  );
+  const distinct = new Set();
+  for (const w of parsed.widgets) {
+    let prev = [];
+    for (const row of w.properties?.metrics ?? []) {
+      let parts = row.filter((p) => typeof p !== 'object');
+      if (parts.length === 0) continue; // a math expression
+      if (parts[0] === '...') {
+        parts = [
+          ...prev.slice(0, prev.length - (parts.length - 1)),
+          ...parts.slice(1),
+        ];
+      }
+      prev = parts;
+      distinct.add(JSON.stringify(parts));
+    }
+  }
+  dashboardMetrics = distinct.size;
+  if (distinct.size > DASHBOARD_METRIC_LIMIT) {
+    failures.push(
+      `the dashboard names ${distinct.size} distinct metrics, over the free tier's ${DASHBOARD_METRIC_LIMIT}`,
+    );
+  }
+}
+
 // -- 4. the alarm strip is complete and derived -----------------------------
 const ownAlarms = Object.values(template.Resources ?? {}).filter(
   (r) => r.Type === 'AWS::CloudWatch::Alarm',
@@ -370,6 +410,9 @@ if (failures.length > 0) {
 console.log(`PASS: ${expectedName}`);
 console.log(`  ${required.length} required metric/dimension fragments present`);
 console.log(`  ${banned.length} known empty-panel dimension pairs absent`);
+console.log(
+  `  ${dashboardMetrics} distinct metrics, within the free tier's ${DASHBOARD_METRIC_LIMIT}`,
+);
 console.log(
   `  ${TOP_ROW_TILES} top-row tiles on a 24-hour window; 2 series filled to zero; threshold lines match opsAlarms per widget`,
 );
