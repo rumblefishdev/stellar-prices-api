@@ -27,6 +27,7 @@ import {
   ledgerProcessorFunctionName,
 } from './compute-stack.js';
 import { restApiName } from './api-gateway-stack.js';
+import { createUnregisteredPoolAlarm } from '../unregistered-pool-alarm.js';
 
 /**
  * Physical name of the Tranche-1 ops-notification SNS topic (task 0056).
@@ -1588,34 +1589,11 @@ export class ObservabilityStack extends cdk.Stack {
     // Soroswap and 1 Phoenix pool, ~5% of Aquarius trades, dropped with no error
     // and no row anywhere.
     //
-    // The processor counts events shaped like a pool we index (Aquarius
-    // `trade`, Soroswap pair `swap`, Phoenix swap) from contracts it cannot
-    // classify, and publishes `UnregisteredPoolEvents` only when non-zero. Routers
-    // and the unindexed Uniswap-v3-style venue (task 0290) do not match those
-    // shapes, so with a complete registry the metric is absent and
-    // NOT_BREACHING + `>= 1` is the whole alarm.
-    this.ledgerProcessorUnregisteredPoolAlarm = new cloudwatch.Alarm(
+    // Shape, description and the 0345 reshape (1 of 24 hourly periods): see
+    // `../unregistered-pool-alarm.ts`, kept apart so a test can pin it.
+    this.ledgerProcessorUnregisteredPoolAlarm = createUnregisteredPoolAlarm(
       this,
-      'LedgerProcessorUnregisteredPoolAlarm',
-      {
-        alarmName: `prices-${config.envName}-ledger-processor-unregistered-pool`,
-        alarmDescription:
-          'The ledger-processor dropped AMM trades from a contract that looks like an Aquarius, Soroswap or Phoenix pool but is missing from prices.pool_registry (task 0291). Those trades produce no candle. The processor now persists pools it learns from factory events, so this means a pool arrived by a path it never saw: a new factory or factory event shape, or a factory event processed before the 0291 deploy. The WARN "dropped trades from pools missing from prices.pool_registry" lists the contracts. Fix: run events-backfill --discover-pools over the range holding its factory event (docs/runbooks/seed-pool-registry.md), then reprice the dropped minutes.',
-        metric: new cloudwatch.Metric({
-          namespace: 'Prices/Ingest',
-          metricName: 'UnregisteredPoolEvents',
-          dimensionsMap: { Environment: config.envName },
-          statistic: 'Sum',
-          period: cdk.Duration.minutes(5),
-        }),
-        threshold: 1,
-        evaluationPeriods: 1,
-        datapointsToAlarm: 1,
-        comparisonOperator:
-          cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-        // Emitted only when trades were dropped: "missing" is healthy.
-        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-      },
+      config.envName,
     );
     this.ledgerProcessorUnregisteredPoolAlarm.addAlarmAction(snsAction);
     this.ledgerProcessorUnregisteredPoolAlarm.addOkAction(snsAction);
