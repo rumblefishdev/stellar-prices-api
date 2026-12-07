@@ -427,14 +427,15 @@ mod tests {
         // A new pool of an allow-listed wasm family, before BE resolves it:
         // no strkey, or a stub row with no wasm. Neither may page.
         let allow = AllowList::embedded().unwrap();
-        let sushi = "003710b383f9da7d650a7f719a7be479110266427817ebbed61d924505fcd7c7";
+        // The one `[[wasm]]` family left on the embedded list (task 0336).
+        let family = "f3dd3edfd637a9654054181a9c47391ddafa723697b982698b3c9662a9df974e";
         let fresh = "CCR2CH4GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
         let p = partition(
             vec![
                 row("", 1),
                 row(fresh, 2),
                 with_wasm(fresh, 3, ""),
-                with_wasm(fresh, 4, sushi),
+                with_wasm(fresh, 4, family),
                 with_wasm(fresh, 5, &"ab".repeat(32)),
             ],
             &allow,
@@ -444,7 +445,7 @@ mod tests {
         assert_eq!(surrogates(&p.unresolved), vec![1, 2, 3]);
         assert_eq!(surrogates(&p.unclassified), vec![5]);
         assert_eq!(p.allowlisted.len(), 1);
-        assert_eq!(p.allowlisted[0].1, format!("wasm:{sushi}"));
+        assert_eq!(p.allowlisted[0].1, format!("wasm:{family}"));
     }
 
     #[test]

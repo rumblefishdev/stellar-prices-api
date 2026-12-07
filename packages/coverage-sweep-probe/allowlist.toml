@@ -290,24 +290,10 @@ reason = "Spreadless USD 3pool, a real stableswap AMM (USDT0, PYUSD, USDC; amp 1
 task = "0338"
 
 # --- unindexed venue families (temporary, keyed by wasm) ----------------------
-
-[[wasm]]
-hash = "003710b383f9da7d650a7f719a7be479110266427817ebbed61d924505fcd7c7"
-reason = "SushiSwap V3 pools, not yet registered; new pools keep appearing, so this is keyed by wasm"
-task = "0290"
-until = "0290"
-
-[[wasm]]
-hash = "95a8e0018530226701ef8d31c7d4c2fe20ed9d7c303a14a70c3d96848ca4fa54"
-reason = "SushiSwap V3 pools (v2 code), not yet registered; new pools keep appearing, so this is keyed by wasm"
-task = "0290"
-until = "0290"
-
-[[wasm]]
-hash = "8abc28913035c07411ed5d134e6bfeab4723d97ddd4d1a22a0605d35c94d1a36"
-reason = "Comet weighted pool, Blend backstop BLND/USDC (CAS3FL6T…), a venue not yet indexed; 53k swaps since 2024-05-02"
-task = "0100"
-until = "0300"
+#
+# None at present. Task 0353 removed the SushiSwap V3 (until 0290) and Comet
+# BLND/USDC (until 0300) entries once both tasks had registered their pools, so
+# a new, unregistered pool of either family pages again.
 
 # --- non-venue families (permanent, keyed by wasm) ----------------------------
 
