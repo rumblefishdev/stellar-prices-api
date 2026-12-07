@@ -2,7 +2,8 @@
 id: "0353"
 title: "coverage-sweep-unclassified has been in ALARM since 2026-11-09 — 16 swap emitters (2,091 events) untriaged and growing"
 type: BUG
-status: backlog
+status: active
+assignee: okarcz
 related_adr: []
 related_tasks: ["0323", "0100", "0290", "0336", "0214"]
 tags: [layer-backend, priority-medium, effort-medium, observability, coverage, soroban, alarms]
@@ -18,6 +19,15 @@ history:
       (OK on 2026-11-02, ALARM on the next non-zero run), but no one has
       triaged the residual for three Monday runs. The runbook's owner is
       still TBD.
+  - date: 2026-12-07
+    status: active
+    who: okarcz
+    note: >
+      Activated; handed over by stkrolikiewicz the same day, together with
+      0345. Takes 0345's part C: the sweep's emitters are triaged once, here,
+      against the fresh 2026-12-07 run. The 2026-11-23 list below is stale
+      (five contracts gone, five new). The launchpads, CDEXKHTL and the two
+      Comet pools are 0345's (PR #446).
 ---
 
 # coverage-sweep-unclassified: residual untriaged since 2026-11-09
