@@ -147,7 +147,43 @@ wasm = "1f7949915027dfc31b649264be5997ad30c9d9052f570cb46ef0b8e2d5323dd8"
 reason = "Blend flash-loan bot (exec_op) swapping through the Aquarius router, older build of CAJDT2GI…; 118/118 txs also hold a registered pool's swap"
 task = "0100"
 
+[[contract]]
+id = "CCVENFSVCBYDHVOACFZXMNNYVOZ3LKXPZYU5LUI4N7KTXOKRVYD7F3TR"
+wasm = "b8ec4f8d59e71f1a8a1140295d2974b5a7723cf1d7b4ac5183c8bbe8b52ffff1"
+reason = "swap aggregator (execute_strategy over swap_xdr, static and referral fees, also called via LI.FI); its router/swap summarises a route whose Aquarius, Soroswap and Phoenix pool events sit in the same tx (6/6 sampled); upgraded from 39cf2442 between 2026-11-23 and 2026-12-07"
+task = "0353"
+
+[[contract]]
+id = "CCS7NB2PSGHZCEGR7BLVWM2OQW7S47ABWMJ6Q2A45BUSEW4WZVHA2DI4"
+wasm = "9f19a2d1aa142b2c1e0a02a160cc6d8c21e491f71ac53c46f7decdf924abc2f4"
+reason = "generic route executor (route() over steps of arbitrary contract calls, affiliate fees); its swap(swap_id, user) summarises a route through SushiSwap V3 and Aquarius pools whose own events sit in the same tx (2/8 sampled)"
+task = "0353"
+
+[[contract]]
+id = "CBDQRFSKLR5535Y5MHHF25DUSKJHIB54EXLRTNZVDEI24JW3FIA5AUZX"
+wasm = "d4affd499dcb751eabdc9cd790dc53279b7f561a80a75d8f9cae0a586a017966"
+reason = "XLM/USDC best-execution swap adapter for leveraged vaults (swap_exact_in over the Soroswap and Aquarius routers, oracle min-out), no reserves; swap_executed repeats the pool's own trade or SoroswapPair swap (52/52 txs with CDG3X6GS…)"
+task = "0353"
+
+[[contract]]
+id = "CDG3X6GSOC6YJEGSJU4ZWTQHKM2JO3G64J456RCBVJGNFTOFGQODSMLT"
+wasm = "d4affd499dcb751eabdc9cd790dc53279b7f561a80a75d8f9cae0a586a017966"
+reason = "second instance of the CBDQRFSK… swap adapter (same deployer, 2026-11-05), serving another vault set; swap_executed repeats the pool's own trade or SoroswapPair swap"
+task = "0353"
+
+[[contract]]
+id = "CBOU2RGFYP465TEWUHWYORFIG5JA5K4HZ3JXGJXTYFMERMKYJOTLWB6P"
+wasm = "ac14d1e42a125034715594c474e7f467f2624d4b3cf5e41ba7cd8804398bb8dd"
+reason = "operator-run trading and LP bot (DexTrader) on SushiSwap V3 pool CBFY4Q26…; swap_executed repeats the pool's own swap in the same tx (6/6 sampled)"
+task = "0353"
+
 # --- non-AMM emitters (permanent; phase-1 classification, task 0100) ---------
+
+[[contract]]
+id = "CCX2EEVMWOWHY65NOZBZACBIVR2ICNE2G4F56Z5Q2RHAADS5QW7ZPO3C"
+wasm = "76d69e790aba28131d25188c3ea7a63ed8eb8faaa75e34d9b0038300244dddde"
+reason = "registry and marketplace for non-fungible rights (issue, list, sale and rental escrow in USDC, arbiter, ZK-proof right-for-right swaps); swap_acc and swap exchange right ids with no token amount, so there is no price"
+task = "0353"
 
 [[contract]]
 id = "CAYDBAJBA6G2HOZF5IH4MVIXG27FABWYV3UDO5Q2CPOCFUKLXSQAL66S"
@@ -222,6 +258,30 @@ reason = "BLNT v3 backfill contract (verified source BLNT-Protocol/blnt-backfill
 task = "0337"
 
 # --- unindexed pools (one contract, not their family) -------------------------
+
+[[contract]]
+id = "CDEISYZM526FZJ4PDWNVKD7UHXFO4ATT46K47YTUQAOLWZQV64ANNBWU"
+wasm = "7dea47b29b9ab94c1ea78fa647afc7b7aa065d952cbbf38e3f326dec29547763"
+reason = "Gravity HITZ hub AMM, a real AMM (every asset paired with HITZ, reserves in the contract, hop and swap events) with no extractor; ~$2.5k TVL, ~$81 of USDC volume in 7 days, 129/138 swaps by one account; no registered pool's swap in 71 txs checked; this pool only, so a new instance of the wasm still pages"
+task = "0353"
+
+[[contract]]
+id = "CCZVKHKUHHRTAGD6CF5ZSTXNVE657RNUBYXZ5B76S473RIT454EBFCAN"
+wasm = "3151df804357e5dc3d9fd6c97302f690a8996b34ccef032945754baf6af1fbe1"
+reason = "Spield PT-USTRY/USTRY yield market, a real logit AMM (Pendle-style) with no extractor that prices only Spield's own PT; ~$29 of reserves; no registered pool's swap in its txs; this market only, so the next one still pages"
+task = "0353"
+
+[[contract]]
+id = "CBJ34RNSDLZHKTSLMLJ3WLG5R3PZ5U353PWAXK7SVILNDO64PQ5CCTML"
+wasm = "3151df804357e5dc3d9fd6c97302f690a8996b34ccef032945754baf6af1fbe1"
+reason = "Spield PT-USTRY/USTRY yield market, a second series of CCZVKHKU… (same deployer, also its only trader); prices only Spield's own PT; ~$2 of reserves; this market only"
+task = "0353"
+
+[[contract]]
+id = "CCPZ64XUKZ43PE2ZYKZTNU6C22NTOYAXEG5C2X277LOXNUAX4MNJO4HM"
+wasm = "9d7954af19be30c53548e6926a5ebe378527974eb6c67711a725b5836e4e3b13"
+reason = "Spield PT/SR yield market (srmarket 0.1.0) against Spield's own SR wrapper token; ~2.5 units of reserves, swaps by the deployer only; prices nothing outside Spield; this market only"
+task = "0353"
 
 [[contract]]
 id = "CAZE5GVMH5332L6FEGVPPDLEPVYUFGQB7ZOCH2OKKBJCBYZQ5FGKZN7L"

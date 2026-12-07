@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn embedded_list_parses_with_the_seeded_entries() {
         let list = AllowList::embedded().expect("embedded allow-list parses");
-        assert_eq!(list.contract.len(), 32, "{list:?}");
+        assert_eq!(list.contract.len(), 42, "{list:?}");
         assert_eq!(list.wasm.len(), 4, "{list:?}");
         // Every family-wide entry is temporary and names the task that ends it
         // (SushiSwap V3, 0290; the Comet BLND/USDC pool, 0300), except the one
@@ -292,6 +292,53 @@ mod tests {
             list.match_row(factory, None),
             Some(format!("contract:{factory}"))
         );
+    }
+
+    #[test]
+    fn the_2026_12_07_emitters_are_allow_listed_by_contract() {
+        // Task 0353: the ten emitters of the 2026-12-07 sweep that 0345 did not
+        // cover. Six wrap or repeat a pool's trade or price nothing; four are
+        // tiny real AMMs listed as one market each, like 0338's Spreadless pool.
+        let list = AllowList::embedded().unwrap();
+        for id in [
+            "CCVENFSVCBYDHVOACFZXMNNYVOZ3LKXPZYU5LUI4N7KTXOKRVYD7F3TR",
+            "CCS7NB2PSGHZCEGR7BLVWM2OQW7S47ABWMJ6Q2A45BUSEW4WZVHA2DI4",
+            "CBDQRFSKLR5535Y5MHHF25DUSKJHIB54EXLRTNZVDEI24JW3FIA5AUZX",
+            "CDG3X6GSOC6YJEGSJU4ZWTQHKM2JO3G64J456RCBVJGNFTOFGQODSMLT",
+            "CBOU2RGFYP465TEWUHWYORFIG5JA5K4HZ3JXGJXTYFMERMKYJOTLWB6P",
+            "CCX2EEVMWOWHY65NOZBZACBIVR2ICNE2G4F56Z5Q2RHAADS5QW7ZPO3C",
+            "CDEISYZM526FZJ4PDWNVKD7UHXFO4ATT46K47YTUQAOLWZQV64ANNBWU",
+            "CCZVKHKUHHRTAGD6CF5ZSTXNVE657RNUBYXZ5B76S473RIT454EBFCAN",
+            "CBJ34RNSDLZHKTSLMLJ3WLG5R3PZ5U353PWAXK7SVILNDO64PQ5CCTML",
+            "CCPZ64XUKZ43PE2ZYKZTNU6C22NTOYAXEG5C2X277LOXNUAX4MNJO4HM",
+        ] {
+            assert_eq!(
+                list.match_row(id, None),
+                Some(format!("contract:{id}")),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_next_hitz_or_spield_market_still_pages() {
+        // Task 0353 lists these real AMMs one market at a time, not by family:
+        // a new instance of their code has to reach a human.
+        let list = AllowList::embedded().unwrap();
+        for wasm in [
+            "7dea47b29b9ab94c1ea78fa647afc7b7aa065d952cbbf38e3f326dec29547763",
+            "3151df804357e5dc3d9fd6c97302f690a8996b34ccef032945754baf6af1fbe1",
+            "9d7954af19be30c53548e6926a5ebe378527974eb6c67711a725b5836e4e3b13",
+        ] {
+            assert_eq!(
+                list.match_row(
+                    "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+                    Some(wasm)
+                ),
+                None,
+                "{wasm}"
+            );
+        }
     }
 
     #[test]
