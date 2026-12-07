@@ -2,7 +2,7 @@
 id: "0355"
 title: "New API keys: a metric, a dashboard row and a Slack message per sign-up"
 type: FEATURE
-status: active
+status: completed
 related_adr: ["0010"]
 related_tasks: ["0187", "0348", "0249"]
 tags: [layer-infra, priority-medium, effort-small]
@@ -13,6 +13,14 @@ history:
     note: >
       Asked for while answering an SCF survey question: who signed up and on
       which plan took a manual walk over API Gateway keys and Discord profiles.
+  - date: 2026-11-27
+    status: completed
+    who: stkrolikiewicz
+    note: >
+      #436 merged to develop (14e30afd), released in #438 (prod-2026-11-27).
+      A test key on our own account (API key id bkh7633eve, Discord id
+      1556635043840135248) posted its message to the team's main channel and
+      counted 1 in PortalNewApiKeys.
 ---
 
 # New API keys: a metric, a dashboard row and a Slack message per sign-up
@@ -87,25 +95,44 @@ portal-load-failed signal (0249, 0311) works.
 
 ## Before deploying Observability
 
+All done 2026-11-27; kept for a new environment or a channel move.
+
 1. Invite the AWS app to the team's main channel (`/invite @Amazon Q` or
    `@AWS`, whichever the workspace shows; it is already in
    `#stellar-prices-api-bot`).
-2. Put that channel's ID in SSM, shared account, eu-central-1 (done
-   2026-11-27, `C0AN59N4J8M`):
-   `aws ssm put-parameter --name /prices/production/slack-signups-channel-id --type String --value <channel-id>`
-3. Deploy Observability. Then issue a test key (or wait for a real one) and
+2. Put that channel's ID in SSM, shared account, eu-central-1 (production:
+   `C0AN59N4J8M`). For a channel move add `--overwrite`:
+   `aws ssm put-parameter --name /prices/<env>/slack-signups-channel-id --type String --value <channel-id>`
+3. In a new environment, set `opsAlarms.slack.signupsChannelIdSsmParam` in
+   `infra/envs/<env>.json` to that parameter's name. Without it the deploy is
+   green, but no Slack channel is attached and no message lands.
+4. Deploy Observability. Then issue a test key (or wait for a real one) and
    check the message lands.
+
+To test without deleting anything: a test account whose key was revoked in
+an earlier month can take a new one in the portal; the re-issue is a
+`created: true` key like any sign-up. It posts to the whole team's channel and
+adds 1 to the 30-day total, so say so in the channel first.
+
+Do not touch the revoked key before the test. The cap reads its
+`lastUpdatedDate` as the moment of revocation (`portal/keys/cap.rs`), so an edit
+this month that moves that date counts as a fresh revocation, and a new key is
+refused until the 1st of next month (00:00 UTC). Revoking in the portal today
+does the same.
 
 ## Acceptance
 
 - [x] `PortalNewApiKeys` (namespace `Prices/ApiHandler`) counts new keys from
       the portal and the hub once each: pattern checked with
       `aws logs test-metric-filter` on real production lines.
-- [ ] The overview dashboard has a sign-ups row: per day over 90 days, and the
-      30-day total.
-- [ ] A new key posts one message with its details to the team's main Slack
-      channel; the ops channel stays quiet. (The handler run locally on a
-      real key with SNS stubbed gave the expected message, 2026-11-27.)
+- [x] The overview dashboard has a sign-ups row: per day over 90 days, and the
+      30-day total (live on `prices-production-overview`, 2026-11-27).
+- [x] A new key posts one message with its details to the team's main Slack
+      channel; the ops channel stays quiet. Checked on production 2026-11-27:
+      the portal re-issued our test account's key (Discord id
+      1556635043840135248, new API key id bkh7633eve; the old key was revoked
+      2026-10-05, past the cap), the message landed, the notifier logged no
+      errors.
 - [x] The alarm strip is unchanged; `verify-dashboard-synth.mjs` passes
       (Observability synthesized alone: strip 80 own + 10 imported).
 - [x] A guard test fails if the log line or the pattern is reworded alone, if
