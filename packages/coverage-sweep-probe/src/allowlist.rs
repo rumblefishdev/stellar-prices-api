@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn embedded_list_parses_with_the_seeded_entries() {
         let list = AllowList::embedded().expect("embedded allow-list parses");
-        assert_eq!(list.contract.len(), 33, "{list:?}");
+        assert_eq!(list.contract.len(), 36, "{list:?}");
         assert_eq!(list.wasm.len(), 4, "{list:?}");
         // Every family-wide entry is temporary and names the task that ends it
         // (SushiSwap V3, 0290; the Comet BLND/USDC pool, 0300), except the one
@@ -237,6 +237,24 @@ mod tests {
             "CAF5RWQG5GSTEPD5XAKCUH2H77NWA4J6DNFT6TUP2NU6Q6VW3R6HCZYO",
             "CC5QR5OOQMCPVSL3SJMH7QESCFINWUMX3427CT4NIDBS3FRVDHAM4NAJ",
             "CAZE5GVMH5332L6FEGVPPDLEPVYUFGQB7ZOCH2OKKBJCBYZQ5FGKZN7L",
+        ] {
+            assert_eq!(
+                list.match_row(id, None),
+                Some(format!("contract:{id}")),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_0345_launchpads_are_allow_listed_by_contract() {
+        // Task 0345: three launchpads whose 3-topic `trade` the ledger
+        // processor took for an Aquarius pool's.
+        let list = AllowList::embedded().unwrap();
+        for id in [
+            "CDJJA3CJRZHMKKW4XRRRIT7GVIL4C4AMS4E2OJ7ZHUL5IUYBAOX7H4XZ",
+            "CDLXYTF3FA26BDZUFX7PGAIFG5VCGOEQZN4LRCB5Z5OUAKFHOEQUZH5T",
+            "CDQ4LAKS4HZI2KBAMBY46SULO4V4JVOO2C7GMUGIZBX34BGYLYS5KLT7",
         ] {
             assert_eq!(
                 list.match_row(id, None),
