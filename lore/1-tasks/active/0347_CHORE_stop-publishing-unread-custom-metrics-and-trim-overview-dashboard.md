@@ -152,7 +152,8 @@ counts 22 unread series. This task keeps these:
 - [x] `prices-production-overview` has ≤ 50 distinct metrics. Synth or the
       verify script checks the count, and the script still finds an imported
       `-errors` alarm (`verify-dashboard-synth.mjs:301-314`). 50, check 3d.
-- [x] (M2 accepted, so this no longer binds.) Until Milestone 2 is accepted, the dashboard still shows what the Tranche 3
+- [x] (Milestone 2 is accepted, confirmed by Stan on 2026-11-26, so this no
+      longer binds.) Until Milestone 2 is accepted, the dashboard still shows what the Tranche 3
       AC 8 screenshots show (`docs/scf/milestone-2-evidence.md:565-567`).
 - [ ] Agreed with the other teams on the shared account before the deploy, in
       stellar-x402#186 and soroban-block-explorer#733.
