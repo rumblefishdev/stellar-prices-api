@@ -2,7 +2,7 @@
 id: "0346"
 title: "Remove three alarms that another alarm always beats: ledger-processor-no-invocations, oracle-no-invocations, mtls-notafter-probe-duration-near-timeout"
 type: CHORE
-status: backlog
+status: active
 related_adr: []
 related_tasks: ["0223", "0222", "0231", "0137", "0056", "0200", "0294", "0139", "0093", "0347"]
 tags: [layer-infra, priority-low, effort-small, observability, cloudwatch, alarms, noise]
@@ -22,6 +22,13 @@ history:
       origin/develop (66724665) and live CloudWatch the same day. Line numbers in
       the review came from origin/master; the develop ones are used here. Saves
       3 alarms ($0.30/month) and the duplicate messages on every ingest stall.
+  - date: 2026-12-03
+    status: active
+    who: stkrolikiewicz
+    note: >
+      In code with 0347, one PR. Re-checked live: the 11-22 stall fired
+      freshness-1m at 22:51:23 UTC and no-invocations at 23:03:08, 11.7 min
+      later. Not deployed: the last AC waits on the other teams.
 ---
 
 # Remove three alarms that another alarm always beats
@@ -145,16 +152,20 @@ also drops these alarms. This task does not:
 
 ## Acceptance Criteria
 
-- [ ] All three alarms are absent from synth output. Synth tests are updated, and
-      the reason for each change is noted here.
-- [ ] No text in `infra/`, `docs/runbooks/` or `docs/` outside `docs/scf/` points
-      at a removed alarm (`git grep`).
-- [ ] `docs/runbooks/0139-asset-id-migration.md:265-278` MUTED array and its
+- [x] All three alarms are absent from synth output (`cdk diff`: three
+      destroys, alarm strip 90 → 87). No synth test named them. The oracle
+      opt-out is `LIVENESS_FROM_OWN_ALARM` in `lambda-baseline.ts`, so its
+      `-errors` and duration descriptions name dark-feed.
+- [x] No text in `infra/`, `docs/runbooks/` or `docs/` outside `docs/scf/` points
+      at a removed alarm (`git grep`; `tools/scripts/verify-xdr-protocol-gap.mjs`
+      too).
+- [x] `docs/runbooks/0139-asset-id-migration.md:265-278` MUTED array and its
       `(32)` count are updated, or the runbook is marked historical ([[0139]] is
-      archived).
-- [ ] SCF evidence (`docs/scf/milestone-1-evidence.md:728, :857`,
+      archived). Updated: 30.
+- [x] SCF evidence (`docs/scf/milestone-1-evidence.md:728, :857`,
       `milestone-3-evidence.md:377, :388`) is left as the record of what was
       submitted ([[0294]], 2026-10-06). A dated note is added only if those docs
       must describe the current state.
-- [ ] Agreed with the other teams on the shared account before the deploy, in
-      stellar-x402#186 and soroban-block-explorer#733.
+- [x] Agreed with the other teams on the shared account before the deploy, in
+      stellar-x402#186 and soroban-block-explorer#733. Both are merged: Oskar
+      approved #186, and Stan agreed for the explorer on 2026-12-07.

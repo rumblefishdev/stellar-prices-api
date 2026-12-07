@@ -64,10 +64,9 @@ async fn main() -> Result<(), lambda_runtime::Error> {
         let env_name = env_name.clone();
         async move {
             // Deliberately NOT `?` on the pass: a run that fails before
-            // producing stats must still publish `OracleRuns=1` +
-            // `OracleFailedRuns=1`, or a failed run is indistinguishable from an
-            // invocation that never happened — both emit nothing (task 0218's
-            // lesson, applied here before it could cost a second incident).
+            // producing stats must still publish `OracleRowsWritten=0`, or the
+            // dark-feed alarm reads a failed run as missing data (task 0218's
+            // lesson; the run counts themselves are AWS/Lambda's, task 0347).
             let outcome = oracle_worker::run_oracle(&writer, &http, &rpc_url, &contract).await;
 
             let metrics = match &outcome {

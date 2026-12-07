@@ -47,12 +47,17 @@
  *   7. No IAM user, login profile or access key appears anywhere in the
  *      template: reviewer access is granted on request to a named person
  *      (task 0295), never as a standing identity in source control.
+ *   8. Every scheduled worker that should have a liveness alarm has one, and it
+ *      treats missing data as BREACHING: its `-no-invocations`, or the alarm
+ *      `LIVENESS_FROM_OWN_ALARM` names in its place (task 0346). A rename or a
+ *      flip to `notBreaching` would leave a stopped worker reading OK.
  *
  * USAGE
  *   npm run infra:synth:production && npm run infra:verify-dashboard
  *   node tools/scripts/verify-dashboard-synth.mjs --env production
  *
- * Reads only the synthesized template — no AWS credentials, no network.
+ * Reads the synthesized template and the infra build it came from — no AWS
+ * credentials, no network.
  */
 
 import { readFileSync } from 'node:fs';
@@ -294,6 +299,46 @@ if (opsAlarms) {
   }
 }
 
+// -- 3d. within the free tier's 50 metrics (task 0347) -----------------------
+/**
+ * The account's free tier is 3 dashboards of up to 50 metrics each; over that,
+ * the dashboard costs $3 a month. Counts each distinct
+ * [namespace, name, dimensions…] row, expanding the `"..."` shorthand.
+ */
+const DASHBOARD_METRIC_LIMIT = 50;
+let dashboardMetrics = 0;
+{
+  const parsed = JSON.parse(
+    typeof rawBody === 'string'
+      ? rawBody
+      : rawBody['Fn::Join'][1]
+          .map((x) => (typeof x === 'string' ? x : 'TOKEN'))
+          .join(''),
+  );
+  const distinct = new Set();
+  for (const w of parsed.widgets) {
+    let prev = [];
+    for (const row of w.properties?.metrics ?? []) {
+      let parts = row.filter((p) => typeof p !== 'object');
+      if (parts.length === 0) continue; // a math expression
+      if (parts[0] === '...') {
+        parts = [
+          ...prev.slice(0, prev.length - (parts.length - 1)),
+          ...parts.slice(1),
+        ];
+      }
+      prev = parts;
+      distinct.add(JSON.stringify(parts));
+    }
+  }
+  dashboardMetrics = distinct.size;
+  if (distinct.size > DASHBOARD_METRIC_LIMIT) {
+    failures.push(
+      `the dashboard names ${distinct.size} distinct metrics, over the free tier's ${DASHBOARD_METRIC_LIMIT}`,
+    );
+  }
+}
+
 // -- 4. the alarm strip is complete and derived -----------------------------
 const ownAlarms = Object.values(template.Resources ?? {}).filter(
   (r) => r.Type === 'AWS::CloudWatch::Alarm',
@@ -328,6 +373,46 @@ if (!Number.isFinite(declared)) {
 } else if (declared < MIN_ALARMS) {
   failures.push(
     `alarm strip covers ${declared}, below the ${MIN_ALARMS} known live on 2026-09-03 — alarms were removed, which is a decision, not a synth detail`,
+  );
+}
+
+// -- 4b. a worker that stops running pages somewhere (task 0346) ------------
+const BASELINE = new URL(
+  '../../infra/dist/lib/lambda-baseline.js',
+  import.meta.url,
+);
+let livenessAlarms = 0;
+try {
+  const {
+    SCHEDULED_WORKERS,
+    WORKERS_WITHOUT_HEALTH_ALARMS,
+    livenessAlarmName,
+  } = await import(BASELINE);
+  const alarmsByName = new Map(
+    Object.values(template.Resources ?? {})
+      .filter((r) => r.Type === 'AWS::CloudWatch::Alarm')
+      .map((r) => [r.Properties.AlarmName, r.Properties]),
+  );
+  for (const worker of SCHEDULED_WORKERS) {
+    if (worker in WORKERS_WITHOUT_HEALTH_ALARMS) continue;
+    const name = livenessAlarmName(envName, worker);
+    const alarm = alarmsByName.get(name);
+    if (!alarm) {
+      failures.push(
+        `the ${worker} worker's liveness alarm ${name} does not exist — if it stops running, nothing pages`,
+      );
+    } else if (alarm.TreatMissingData !== 'breaching') {
+      failures.push(
+        `${name} is the ${worker} worker's liveness alarm but treats missing data as ` +
+          `"${alarm.TreatMissingData ?? 'missing'}", not "breaching" — a worker that stops running may read OK`,
+      );
+    } else {
+      livenessAlarms += 1;
+    }
+  }
+} catch (err) {
+  failures.push(
+    `could not check the liveness alarms against ${BASELINE.pathname}: ${err.message}`,
   );
 }
 
@@ -371,6 +456,9 @@ console.log(`PASS: ${expectedName}`);
 console.log(`  ${required.length} required metric/dimension fragments present`);
 console.log(`  ${banned.length} known empty-panel dimension pairs absent`);
 console.log(
+  `  ${dashboardMetrics} distinct metrics, within the free tier's ${DASHBOARD_METRIC_LIMIT}`,
+);
+console.log(
   `  ${TOP_ROW_TILES} top-row tiles on a 24-hour window; 2 series filled to zero; threshold lines match opsAlarms per widget`,
 );
 console.log(
@@ -378,6 +466,9 @@ console.log(
 );
 console.log(
   `  alarm strip covers ${declared} alarms (${ownAlarms} own + ${IMPORTED_WORKER_ERROR_ALARMS} imported)`,
+);
+console.log(
+  `  ${livenessAlarms} scheduled workers have a liveness alarm that breaches on missing data`,
 );
 console.log(
   '  periodOverride inherit, name unchanged, no IAM identity in the template',
