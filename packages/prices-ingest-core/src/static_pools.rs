@@ -30,6 +30,20 @@ use crate::soroban::Registries;
 /// - `CCNDNFA7…7QFZ` — a small Comet v1.1 BLND/USDC pool deployed 2026-09-23
 ///   by `GCRKRXU2…`, same wasm. First swap at ledger 65,099,227 (task 0337).
 ///
+/// - `CBFKHCZD…LKI6` (copycat-BLNT/XLM) and `CBGQHIZU…AKJJ` (copycat-BLNT/USDC)
+///   — Comet v1.1 pools, same wasm `d735c339…`, both controlled by
+///   `GCCSA22J…`. First dropped swap 2026-11-10 14:17 UTC (task 0345).
+///   ⚠️ Their "BLNT" is a COPYCAT, not the BLNT above: SAC `CBZAURTT…`,
+///   classic `BLNT-GBRDT5KN…`. The real BLNT is `BLNT-GAP2ACGH…`, SAC
+///   `CCBNWP5L…`, the token of `CDQMIKIH…`/`CA5HX3D4…` and of the BLNT
+///   backfill contract. Our assets are keyed by code + issuer, so the two never
+///   mix, but the copycat surfaces in `/v1/assets?search=BLNT` as a second
+///   `BLNT` row. Each pool held ~$1 of the quote asset on 2026-12-07, so its
+///   owner can print any price with one swap: its price is meaningless.
+///   Registered anyway, by the operator's decision (2026-12-07): a pool of an
+///   indexed venue goes in the registry, and leaving it out would page
+///   `unregistered-pool` on every swap.
+///
 /// Its sister `CB3A6LUP…` (same wasm as `CAS3FL6T…`) is deliberately absent:
 /// it has emitted no event, ever.
 pub const STATIC_POOLS: &[(&str, Venue)] = &[
@@ -51,6 +65,15 @@ pub const STATIC_POOLS: &[(&str, Venue)] = &[
     ),
     (
         "CCNDNFA7LEVUJRYWTSWVAA2ESZAKFO6MYOPI6E5AZT3V2UBP2MNV7QFZ",
+        Venue::Comet,
+    ),
+    // Copycat BLNT (`BLNT-GBRDT5KN…`), not the real one: see above.
+    (
+        "CBFKHCZDHYOWGO6QQJ4MCDYGSNSVC7IZ5SSMLV5LWV5CJUJMT5AGLKI6",
+        Venue::Comet,
+    ),
+    (
+        "CBGQHIZUV7SSZQ3MCMN7NETTDU3Z5MCQOGHJJTRD7UTQ7ZVXUGP7AKJJ",
         Venue::Comet,
     ),
 ];
@@ -93,10 +116,20 @@ mod tests {
     const BLNT_USDC: &str = "CDQMIKIHKA5UY3FQJ2UDTLNX3GOPD3GPNZWSPTOBVOHEUMQJQXOPC7Y3";
     const BLNT_XLM: &str = "CA5HX3D47PQZWC2E7VWXCKH4534P2NOJEOIXAWU47MI4QV2FQUYY3FLC";
     const BLND_USDC_SMALL: &str = "CCNDNFA7LEVUJRYWTSWVAA2ESZAKFO6MYOPI6E5AZT3V2UBP2MNV7QFZ";
-    const ALL: [&str; 5] = [COMET, COMET_V1_1, BLNT_USDC, BLNT_XLM, BLND_USDC_SMALL];
+    const COPYCAT_BLNT_XLM: &str = "CBFKHCZDHYOWGO6QQJ4MCDYGSNSVC7IZ5SSMLV5LWV5CJUJMT5AGLKI6";
+    const COPYCAT_BLNT_USDC: &str = "CBGQHIZUV7SSZQ3MCMN7NETTDU3Z5MCQOGHJJTRD7UTQ7ZVXUGP7AKJJ";
+    const ALL: [&str; 7] = [
+        COMET,
+        COMET_V1_1,
+        BLNT_USDC,
+        BLNT_XLM,
+        BLND_USDC_SMALL,
+        COPYCAT_BLNT_XLM,
+        COPYCAT_BLNT_USDC,
+    ];
 
     #[test]
-    fn the_list_holds_exactly_the_five_comet_pools() {
+    fn the_list_holds_exactly_the_seven_comet_pools() {
         let listed: Vec<(&str, Venue)> = STATIC_POOLS
             .iter()
             .map(|(id, v)| (*id, v.clone()))
