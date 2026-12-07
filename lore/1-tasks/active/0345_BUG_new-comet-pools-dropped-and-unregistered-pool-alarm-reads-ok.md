@@ -66,6 +66,16 @@ history:
       it may be a real venue); part C's triage is done once, in 0353, against
       a fresh sweep; part B rebases on or ahead of PR #445, which also edits
       observability-stack.ts.
+  - date: 2026-12-07
+    status: active
+    who: okarcz
+    note: >
+      Parts A and B in PR #446 (5 commits, CI green, merges cleanly with
+      #445). CDEXKHTL checked on chain: an order-book DEX, not a launchpad,
+      allowlisted by contract and not indexed. The two Comet pools are a
+      copycat BLNT, registered anyway. Wasm-hash auto-registration: no, Comet
+      pools stay manual. Part C moved to 0353. The reprice runs after the
+      merge and the Compute deploy. See "Findings (2026-12-07)".
 ---
 
 # Comet pools missing from the registry, launchpads read as pools, and unregistered-pool has the wrong shape
@@ -228,6 +238,60 @@ events), and seven are new:
 
 The other two launchpads first traded on 11-17, after this run.
 
+## Findings (2026-12-07)
+
+**CDEXKHTL is an order book, not a launchpad.** Checked on chain 2026-12-07:
+an oracle-gated order-book DEX. About $400 a day of its fills are real (arb
+bots and a route executor). The other 96 % of its trades are its only maker,
+`GDQJ6Z…`, trading with itself. Not worth indexing. It is in `allowlist.toml`
+as a `[[contract]]` entry, not by wasm, so a new instance of the same code still
+pages (PR #446, `3ffb3534`). Its 3-topic `trade` no longer counts as a dropped
+Aquarius trade after the matcher fix (`7dcd99ba`).
+
+**The two Comet pools trade a copycat BLNT.** `CBFKHCZD` (BLNT/XLM) and
+`CBGQHIZU` (BLNT/USDC) run the Comet v1.1 wasm already in `STATIC_POOLS`. Their
+BLNT is `BLNT-GBRDT5KN…` (SAC `CBZAURTT…`), not the real `BLNT-GAP2ACGH…` (SAC
+`CCBNWP5L…`). Each pool holds about $1, so their prices mean nothing. They are
+registered anyway, by the operator's decision: a pool of an indexed venue goes
+in the registry, and leaving it out pages unregistered-pool on every swap. The
+copycat is marked in the `STATIC_POOLS` doc comment and in
+`docs/runbooks/seed-pool-registry.md` (`465d6973`). On 12-07 the API listed only
+the real BLNT; after the deploy a second `BLNT` row is expected.
+
+**Wasm-hash auto-registration: no.** Decided by the operator 2026-12-07.
+Comet pools stay registered by hand in `STATIC_POOLS`; no follow-up task. Why:
+- the third occurrence was two copycat pools of about $1, exactly what a plain
+  auto-registration would have let in. It would need an asset or liquidity
+  filter, and new code in the ledger processor's hot path;
+- after part B, unregistered-pool stays in ALARM while drops continue and clears
+  only after 24 clean hours, so a new Comet pool can no longer go unnoticed
+  between bursts. The manual path is now cheap: one `STATIC_POOLS` entry, a
+  deploy and a reprice.
+
+This answers [[0337]]'s "revisit if Comet pools keep appearing".
+
+**Part C moved to [[0353]].** Agreed with stkrolikiewicz 2026-12-07. The
+sweep's emitters are triaged once, in 0353, against a fresh sweep: the
+2026-11-16 list here and 0353's 2026-11-23 list are both stale (five contracts
+gone, five new). The launchpads, CDEXKHTL and the two Comet pools are handled
+here and leave the sweep's list once PR #446 is deployed.
+
+**Reprice order.** Step 3 runs after PR #446 is merged **and** the Compute stack
+(ledger processor) is deployed to production via `deploy-production.yml`:
+- `events-backfill` must be built from `develop` with the new `STATIC_POOLS`:
+  an older binary doesn't hold the pools and reports a false `to_write=0`
+  ([[0338]]);
+- until the deploy, live keeps dropping these pools' swaps, so an earlier
+  reprice would have to be repeated. After it, one reprice covers the closed
+  range from the first drop, 2026-11-10 14:17 UTC, to the deploy.
+
+The deploy also needs the alarm change agreed in stellar-x402#186 and
+soroban-block-explorer#733. If `deploy-production.yml` ships all stacks together,
+that agreement gates the whole release and so the reprice.
+
+**Not yet checked:** that the 8 pools behind `CDJJA3CJ` are in
+`prices.pool_registry` (step 1).
+
 ## Implementation
 
 1. **A, the launchpads.** Two changes:
@@ -278,11 +342,12 @@ The other two launchpads first traded on 11-17, after this run.
 - [ ] Both Comet pools are in `STATIC_POOLS`.
 - [ ] The dropped minutes of both Comet pools are repriced, with the count
       of swaps that came back, and any orphan asset id is on [[0242]]'s list.
-- [ ] Decision on wasm-hash auto-registration recorded here.
+- [x] Decision on wasm-hash auto-registration recorded here: no, Comet pools
+      stay manual (Findings, 2026-12-07).
 - [ ] `ledger-processor-unregistered-pool` stays ALARM for 24 h after the last
       drop. Its description names the Comet fix. A synth test pins the shape.
 - [ ] Each of the 13 emitters of the 2026-11-16 sweep is classified, allowlisted
       with a reason, or has its own task, and the sweep's next run lists none of
-      them.
+      them. (Moved to [[0353]], against a fresh sweep.)
 - [ ] The alarm change is agreed with the other teams on the shared account
       before it is deployed, in stellar-x402#186 and soroban-block-explorer#733.
