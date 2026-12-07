@@ -2,7 +2,8 @@
 id: "0345"
 title: "Two Comet pools missing from the registry dropped trades on 2026-11-10; three launchpads read as Aquarius pools; unregistered-pool flaps per trade; thirteen unclassified swap emitters"
 type: BUG
-status: backlog
+status: active
+assignee: okarcz
 related_adr: []
 related_tasks: ["0334", "0337", "0338", "0300", "0291", "0100", "0323", "0242", "0080"]
 tags: [layer-ingest, layer-infra, aquarius, priority-high, effort-medium, observability, alarms, pool-registry, comet]
@@ -55,6 +56,16 @@ history:
       unregistered-pool in ALARM without a break since 2026-11-24 11:27 UTC.
       Comet `CBFKHCZD` dropped again on 11-20 and 11-30. Part A and its
       allowlist step now name `CDEXKHTL`, pending the same on-chain check.
+  - date: 2026-12-07
+    status: active
+    who: okarcz
+    note: >
+      Activated; handed over by stkrolikiewicz the same day, together with
+      0353. Agreed with him: CDEXKHTL is checked on chain before the matcher
+      fix or any allowlist entry (58,296 of 59,357 events in the 12-07 sweep,
+      it may be a real venue); part C's triage is done once, in 0353, against
+      a fresh sweep; part B rebases on or ahead of PR #445, which also edits
+      observability-stack.ts.
 ---
 
 # Comet pools missing from the registry, launchpads read as pools, and unregistered-pool has the wrong shape
