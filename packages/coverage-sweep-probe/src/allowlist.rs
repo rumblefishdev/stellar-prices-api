@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn embedded_list_parses_with_the_seeded_entries() {
         let list = AllowList::embedded().expect("embedded allow-list parses");
-        assert_eq!(list.contract.len(), 32, "{list:?}");
+        assert_eq!(list.contract.len(), 33, "{list:?}");
         assert_eq!(list.wasm.len(), 4, "{list:?}");
         // Every family-wide entry is temporary and names the task that ends it
         // (SushiSwap V3, 0290; the Comet BLND/USDC pool, 0300), except the one
@@ -256,6 +256,26 @@ mod tests {
             list.match_row(
                 "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
                 Some(spreadless)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn the_cdexkhtl_order_book_is_listed_but_its_next_instance_pages() {
+        // Task 0345: a real order-book venue judged not worth indexing (2026-12-07),
+        // listed by contract, not by wasm, so a new instance reaches a human.
+        let list = AllowList::embedded().unwrap();
+        let order_book = "d6cfa312819aecce6ced38499ac27c2fdf7cf8f549f915b346264ac2346b0cf9";
+        let id = "CDEXKHTLZ24O7OIKNCUMA6I4KFINHOQQAHZ3RNYUH3THVKAFDLOGAXIS";
+        assert_eq!(
+            list.match_row(id, Some(order_book)),
+            Some(format!("contract:{id}"))
+        );
+        assert_eq!(
+            list.match_row(
+                "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+                Some(order_book)
             ),
             None
         );

@@ -229,6 +229,12 @@ wasm = "ae835560f930e73b3ac8ce0ab2b26543b815eb6bb61b0d87b894f4dc8dc6e8df"
 reason = "Spreadless USD 3pool, a real stableswap AMM (USDT0, PYUSD, USDC; amp 100) with no extractor; ~$29 of reserves and three 1-unit swaps at 2026-11-02; 0/7 txs hold a registered pool's swap; this pool only, so the next pool of the wasm still pages"
 task = "0338"
 
+[[contract]]
+id = "CDEXKHTLZ24O7OIKNCUMA6I4KFINHOQQAHZ3RNYUH3THVKAFDLOGAXIS"
+wasm = "d6cfa312819aecce6ced38499ac27c2fdf7cf8f549f915b346264ac2346b0cf9"
+reason = "oracle-gated order-book DEX, a real venue with no extractor; checked 2026-12-07: ~$400/day of real fills (arb bots, a route executor), 96 % of trades are its only maker trading with itself; not worth indexing; this contract only, so a new instance of the wasm still pages"
+task = "0345"
+
 # --- unindexed venue families (temporary, keyed by wasm) ----------------------
 
 [[wasm]]
