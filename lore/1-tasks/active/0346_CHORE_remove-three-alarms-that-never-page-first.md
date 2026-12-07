@@ -166,5 +166,6 @@ also drops these alarms. This task does not:
       `milestone-3-evidence.md:377, :388`) is left as the record of what was
       submitted ([[0294]], 2026-10-06). A dated note is added only if those docs
       must describe the current state.
-- [ ] Agreed with the other teams on the shared account before the deploy, in
-      stellar-x402#186 and soroban-block-explorer#733.
+- [x] Agreed with the other teams on the shared account before the deploy, in
+      stellar-x402#186 and soroban-block-explorer#733. Both are merged: Oskar
+      approved #186, and Stan agreed for the explorer on 2026-12-07.

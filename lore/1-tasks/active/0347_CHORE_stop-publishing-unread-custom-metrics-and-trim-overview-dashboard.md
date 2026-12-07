@@ -155,5 +155,6 @@ counts 22 unread series. This task keeps these:
 - [x] (Milestone 2 is accepted, confirmed by Stan on 2026-11-26, so this no
       longer binds.) Until Milestone 2 is accepted, the dashboard still shows what the Tranche 3
       AC 8 screenshots show (`docs/scf/milestone-2-evidence.md:565-567`).
-- [ ] Agreed with the other teams on the shared account before the deploy, in
-      stellar-x402#186 and soroban-block-explorer#733.
+- [x] Agreed with the other teams on the shared account before the deploy, in
+      stellar-x402#186 and soroban-block-explorer#733. Both are merged: Oskar
+      approved #186, and Stan agreed for the explorer on 2026-12-07.
