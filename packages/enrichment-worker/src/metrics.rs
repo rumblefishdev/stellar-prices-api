@@ -98,6 +98,25 @@ pub fn pass_metrics(stats: &ChPassStats) -> Vec<Metric> {
     metrics
 }
 
+/// Metrics for the frontier-driven historical drain (task 0111 phase 4). Same
+/// [`METRIC_NAMESPACE`], so the existing `PutMetricData` grant covers it.
+///
+///   * `EnrichmentFrontierMonthsPending` — monthly partitions below the live
+///     window still believed to hold work. Monotonically falling in a healthy
+///     drain; flat for days is the actionable signal. The reingest runbook
+///     reads it (`0286-reingest-history.md`).
+///
+/// The frontier month, rows enriched, months reopened and deadline hit are in
+/// the "historical sweep complete" log line only: no alarm or dashboard read
+/// them as metrics (task 0347).
+pub fn historical_sweep_metrics(summary: &SweepSummary) -> Vec<Metric> {
+    vec![Metric {
+        name: "EnrichmentFrontierMonthsPending",
+        value: summary.months_pending as f64,
+        unit: Unit::Count,
+    }]
+}
+
 /// Metrics for the recurring coarse-table sweep (task 0114). Published under the
 /// **same** [`METRIC_NAMESPACE`] as the 1m pass, so the existing `PutMetricData`
 /// grant (scoped to that namespace) covers them without an IAM change.
@@ -123,25 +142,6 @@ pub fn pass_metrics(stats: &ChPassStats) -> Vec<Metric> {
 /// sits near-constant whether or not the sweep is keeping up and cannot observe
 /// the lag it would exist to catch. `RowsEnriched` is the usable signal; the
 /// floor size is available on demand via the per-quote-class composition query.
-/// Metrics for the frontier-driven historical drain (task 0111 phase 4). Same
-/// [`METRIC_NAMESPACE`], so the existing `PutMetricData` grant covers it.
-///
-///   * `EnrichmentFrontierMonthsPending` — monthly partitions below the live
-///     window still believed to hold work. Monotonically falling in a healthy
-///     drain; flat for days is the actionable signal. The reingest runbook
-///     reads it (`0286-reingest-history.md`).
-///
-/// The frontier month, rows enriched, months reopened and deadline hit are in
-/// the "historical sweep complete" log line only: no alarm or dashboard read
-/// them as metrics (task 0347).
-pub fn historical_sweep_metrics(summary: &SweepSummary) -> Vec<Metric> {
-    vec![Metric {
-        name: "EnrichmentFrontierMonthsPending",
-        value: summary.months_pending as f64,
-        unit: Unit::Count,
-    }]
-}
-
 pub fn sweep_metrics(summary: &CoarseSweepSummary) -> Vec<Metric> {
     vec![
         Metric {
@@ -288,6 +288,18 @@ mod tests {
         assert_eq!(by("CoarseSweepDeadlineHit").value, 0.0);
         // Runs, failures and duration are AWS/Lambda's (task 0347).
         assert_eq!(m.len(), 4);
+    }
+
+    /// The 0286 reingest runbook reads this metric by name.
+    #[test]
+    fn the_historical_drain_publishes_months_pending() {
+        let m = historical_sweep_metrics(&SweepSummary {
+            months_pending: 3,
+            ..Default::default()
+        });
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].name, "EnrichmentFrontierMonthsPending");
+        assert_eq!(m[0].value, 3.0);
     }
 
     /// A run that stopped on its wall-clock budget must be distinguishable from

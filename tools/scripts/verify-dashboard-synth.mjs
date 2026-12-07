@@ -47,12 +47,17 @@
  *   7. No IAM user, login profile or access key appears anywhere in the
  *      template: reviewer access is granted on request to a named person
  *      (task 0295), never as a standing identity in source control.
+ *   8. Every scheduled worker that should have a liveness alarm has one, and it
+ *      treats missing data as BREACHING: its `-no-invocations`, or the alarm
+ *      `LIVENESS_FROM_OWN_ALARM` names in its place (task 0346). A rename or a
+ *      flip to `notBreaching` would leave a stopped worker reading OK.
  *
  * USAGE
  *   npm run infra:synth:production && npm run infra:verify-dashboard
  *   node tools/scripts/verify-dashboard-synth.mjs --env production
  *
- * Reads only the synthesized template — no AWS credentials, no network.
+ * Reads the synthesized template and the infra build it came from — no AWS
+ * credentials, no network.
  */
 
 import { readFileSync } from 'node:fs';
@@ -371,6 +376,46 @@ if (!Number.isFinite(declared)) {
   );
 }
 
+// -- 4b. a worker that stops running pages somewhere (task 0346) ------------
+const BASELINE = new URL(
+  '../../infra/dist/lib/lambda-baseline.js',
+  import.meta.url,
+);
+let livenessAlarms = 0;
+try {
+  const {
+    SCHEDULED_WORKERS,
+    WORKERS_WITHOUT_HEALTH_ALARMS,
+    livenessAlarmName,
+  } = await import(BASELINE);
+  const alarmsByName = new Map(
+    Object.values(template.Resources ?? {})
+      .filter((r) => r.Type === 'AWS::CloudWatch::Alarm')
+      .map((r) => [r.Properties.AlarmName, r.Properties]),
+  );
+  for (const worker of SCHEDULED_WORKERS) {
+    if (worker in WORKERS_WITHOUT_HEALTH_ALARMS) continue;
+    const name = livenessAlarmName(envName, worker);
+    const alarm = alarmsByName.get(name);
+    if (!alarm) {
+      failures.push(
+        `the ${worker} worker's liveness alarm ${name} does not exist — if it stops running, nothing pages`,
+      );
+    } else if (alarm.TreatMissingData !== 'breaching') {
+      failures.push(
+        `${name} is the ${worker} worker's liveness alarm but treats missing data as ` +
+          `"${alarm.TreatMissingData ?? 'missing'}", not "breaching" — a worker that stops running may read OK`,
+      );
+    } else {
+      livenessAlarms += 1;
+    }
+  }
+} catch (err) {
+  failures.push(
+    `could not check the liveness alarms against ${BASELINE.pathname}: ${err.message}`,
+  );
+}
+
 // -- 5. the physical name is unchanged --------------------------------------
 const expectedName = `prices-${envName}-overview`;
 if (dashboard.Properties.DashboardName !== expectedName) {
@@ -421,6 +466,9 @@ console.log(
 );
 console.log(
   `  alarm strip covers ${declared} alarms (${ownAlarms} own + ${IMPORTED_WORKER_ERROR_ALARMS} imported)`,
+);
+console.log(
+  `  ${livenessAlarms} scheduled workers have a liveness alarm that breaches on missing data`,
 );
 console.log(
   '  periodOverride inherit, name unchanged, no IAM identity in the template',

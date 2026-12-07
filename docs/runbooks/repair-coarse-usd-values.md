@@ -390,8 +390,9 @@ data, since cleanup has dropped the older partition — harmless).
 `-duration-near-timeout` and `-no-invocations` alarms. The enrichment worker's
 `-errors` alarm no longer has anything to do with the sweep in either direction.
 
-- Non-coarse names left in the config: the `tables_skipped` field of the
-  `coarse sweep complete` log line (no metric since task 0347).
+- Non-coarse names left in the config: each one is named in a
+  `coarse sweep: refusing non-coarse table` warning, and `tables_skipped` on the
+  `coarse sweep complete` log line counts them (no metric since task 0347).
 
 > No `CoarseSweepRowsRemaining` metric is published: the trailing window's
 > `zeros_after` is dominated by the permanent multi-million exotic `no_reference`

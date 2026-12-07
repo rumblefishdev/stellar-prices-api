@@ -725,7 +725,7 @@ export class ObservabilityStack extends cdk.Stack {
       'OracleDarkFeedAlarm',
       {
         alarmName: `prices-${config.envName}-oracle-dark-feed`,
-        alarmDescription: `The Reflector oracle poll wrote ZERO rows to prices.oracle_prices for 30 minutes (OracleRowsWritten = 0 across 3 consecutive 10-minute buckets) while the Lambda kept reporting success. The feed is dark. Most likely: Reflector changed lastprice units or started returning 0, so the task 0227 plausibility guard is correctly refusing every reading — check prices-${config.envName}-oracle-timestamp-rejected, which names that cause directly, and the worker ERROR logs for "reflector timestamp rejected" with the raw value. Otherwise: Soroban RPC unreachable, or the contract moved. If oracle_prices IS gaining rows, suspect the metric path rather than the feed — the publish only logs a warning on failure, so a mis-scoped namespace grant, or deploying Observability ahead of EventBridge, reads identically here. Non-critical (§2.2): the feed degrades to last-known value, but close_usd enrichment stops advancing. Also the oracle's liveness alarm (task 0346): if the oracle worker shows no invocations, its watcher rule is disabled.`,
+        alarmDescription: `The Reflector oracle poll wrote ZERO rows to prices.oracle_prices for 30 minutes (OracleRowsWritten = 0 or missing across 3 consecutive 10-minute buckets). If prices-${config.envName}-oracle shows no invocations, its schedule prices-${config.envName}-oracle-watcher is disabled or deleted: this is also the oracle's liveness alarm (task 0346). If it runs, the feed is dark. Most likely: Reflector changed lastprice units or started returning 0, so the task 0227 plausibility guard is correctly refusing every reading — check prices-${config.envName}-oracle-timestamp-rejected and the worker ERROR logs for "reflector timestamp rejected" with the raw value. Otherwise: Soroban RPC unreachable, or the contract moved. If oracle_prices IS gaining rows, suspect the metric path: a failed publish only logs a warning. Non-critical (§2.2): the feed degrades to last-known value, but close_usd enrichment stops advancing, and 0227 showed this failing silently for five months.`,
         metric: new cloudwatch.MathExpression({
           expression: 'FILL(written, 0)',
           usingMetrics: {
@@ -1065,7 +1065,7 @@ export class ObservabilityStack extends cdk.Stack {
             `RollupFreshness${idSuffix}Alarm`,
             {
               alarmName: `prices-${config.envName}-rollup-freshness-${table.replace('price_ohlcv_', '')}`,
-              alarmDescription: `${table} has not received a new bucket within its staleness bound (${threshold}s): the rollup chain feeding it is stalled, or upstream ingestion has halted. A rollup MV that reads stale input still reports success, so this measures the data, not the MV (task 0136/0137). Threshold is operator-tunable via config.opsAlarms.rollupLagSeconds.${table}. Check the finer tiers first — the finest stale tier is the fault, the coarser ones inherit it.${table === 'price_ohlcv_1m' ? ' On 1m this is also the ingest-halt alarm (task 0346): if prices-ledger-processor shows zero invocations, no doorbells are arriving; check the SNS subscription on prices-ingest and BE ledger publication.' : ''}`,
+              alarmDescription: `${table} has not received a new bucket within its staleness bound (${threshold}s): the rollup chain feeding it is stalled, or upstream ingestion has halted. A rollup MV that reads stale input still reports success, so this measures the data, not the MV (task 0136/0137). Threshold is operator-tunable via config.opsAlarms.rollupLagSeconds.${table}. Check the finer tiers first — the finest stale tier is the fault, the coarser ones inherit it.${table === 'price_ohlcv_1m' ? ` On 1m this is also the ingest-halt alarm (task 0346): if prices-${config.envName}-ledger-processor shows zero invocations, no doorbells are arriving; check the SNS subscription on prices-ingest, BE ledger publication and the ingest queue.` : ''}`,
               metric: new cloudwatch.Metric({
                 namespace: 'Prices/Rollup',
                 metricName: 'RollupLagSeconds',
@@ -2838,7 +2838,7 @@ export class ObservabilityStack extends cdk.Stack {
         markdown: [
           '## Ingestion',
           '',
-          'Live ledger ingestion: age of the oldest ledger notification waiting in the ingest queue, dead-letter queue depth, ledger-processor duration / errors / concurrency, and how long each candle INSERT into ClickHouse takes (p50, p95, max). A retried write is measured as one long write.',
+          'Live ledger ingestion: age of the oldest ledger notification waiting in the ingest queue, dead-letter queue depth, ledger-processor duration / errors, and how long each candle INSERT into ClickHouse takes (p50, p95, max). A retried write is measured as one long write.',
         ].join('\n'),
         width: 24,
         height: 3,
