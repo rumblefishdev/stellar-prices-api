@@ -27,6 +27,7 @@ mv <file> .trash/
 ## Operations
 
 - **Check or change a user's usage plan** (free/basic/analyst/lite/pro, by Discord id): skill `change-plan` → commands in `docs/runbooks/manual-api-key-tier.md`.
+- **Check a user's API request usage** (per day, by Discord id, read-only): skill `check-usage` → `.claude/skills/check-usage/usage.sh`.
 
 ## Context
 

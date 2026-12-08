@@ -2,7 +2,7 @@
 id: "0358"
 title: "Teach the agent skill to pay per request (x402, testnet preview)"
 type: DOCS
-status: active
+status: completed
 assignee: akot
 related_adr: []
 related_tasks: ["0356", "0318"]
@@ -18,6 +18,14 @@ history:
     note: >
       Created and started. Item 4 of the M1/M2 polish list: the skill on skills.stellar.org
       offers 0356's pay-per-request routes beside the free key.
+  - date: "2026-12-03"
+    status: completed
+    who: akot
+    note: >
+      Merged as #442 (e5127474) after stkrolikiewicz's review (one nit, fixed in 977cdd35), and
+      released by #444 as prod-2026-12-03 (d817982a) after karczuRF's approval: the raw URL
+      serves the new skill. The card's new description is a PR to stellar/stellar-dev-skill from
+      akot's account; it changes no file here.
 ---
 
 # Teach the agent skill to pay per request (x402, testnet preview)
@@ -84,7 +92,8 @@ agent says the price and waits for a yes.
 - [x] The overview no longer says every public request needs a key
 - [x] With no key a fresh agent offers the ways in that fit the request, and pays nothing before
       the user's yes (Access flow, evidence below)
-- [ ] Released to `master`: the raw URL skills.stellar.org copies serves the new text
+- [x] Released to `master`: the raw URL skills.stellar.org copies serves the new text (#444,
+      prod-2026-12-03)
 
 ## Evidence (2026-12-01, testnet, buyer `GDARC6Q2…57VZ`)
 

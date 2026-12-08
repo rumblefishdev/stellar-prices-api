@@ -20,6 +20,9 @@ import {
   SCHEDULED_WORKERS,
   SCHEDULE_DISABLED_WORKERS,
   WORKERS_WITHOUT_HEALTH_ALARMS,
+  LIVENESS_FROM_OWN_ALARM,
+  livenessAlarmName,
+  type ScheduledWorker,
 } from '../lambda-baseline.js';
 import {
   ingestDlqName,
@@ -58,8 +61,11 @@ export interface WorkerHealthAlarms {
    * errors. Absent for a worker declared with `noDurationAlarm`.
    */
   readonly duration?: cloudwatch.Alarm;
-  /** Zero invocations — the worker is not running at all. */
-  readonly noInvocations: cloudwatch.Alarm;
+  /**
+   * Zero invocations — the worker is not running at all. Absent for a worker
+   * in `LIVENESS_FROM_OWN_ALARM` (task 0346).
+   */
+  readonly noInvocations?: cloudwatch.Alarm;
 }
 
 /** Inputs for {@link addWorkerHealthAlarms}. */
@@ -77,8 +83,10 @@ interface WorkerHealthAlarmProps {
   /** Appended to each alarm description: what breaks when this worker stops. */
   readonly impact: string;
   /**
-   * Set — to the REASON — for a worker whose run length is a budget rather
-   * than a symptom, and skip the duration alarm for it. The 80%-of-timeout
+   * Set — to the REASON — to skip the duration alarm: for a worker whose run
+   * length is a budget rather than a symptom, or whose runs are so far below
+   * the timeout that `-errors` on the timeout itself comes first (task 0346,
+   * mtls-notafter-probe). The 80%-of-timeout
    * threshold assumes a run that grows only when something is wrong; a worker
    * that deliberately walks until a wall-clock budget sits at that threshold
    * every single run, and the alarm would fire permanently (task 0223 found
@@ -124,9 +132,8 @@ interface WorkerHealthAlarmProps {
  * - **noInvocations** — catches a disabled or deleted schedule rule, which the
  *   errors alarm cannot see (no invocations means no error datapoints either).
  *
- * The pattern is not new: the ledger-processor's no-invocations alarm below
- * already does exactly this, `treatMissingData: BREACHING` and all. It simply
- * was never applied to the scheduled workers.
+ * The pattern came from the ledger-processor's own no-invocations alarm,
+ * removed in task 0346 because rollup-freshness-1m always fired first.
  */
 function addWorkerHealthAlarms(
   scope: Construct,
@@ -168,7 +175,7 @@ function addWorkerHealthAlarms(
   if (noDurationAlarm === undefined) {
     duration = new cloudwatch.Alarm(scope, `${idPrefix}WorkerDurationAlarm`, {
       alarmName: `prices-${envName}-${name}-duration-near-timeout`,
-      alarmDescription: `The ${name} worker is running at ≥80% of its ${timeout.toHumanString()} Lambda timeout (Duration.Maximum ≥ ${durationThresholdMs} ms for two consecutive periods). It has not failed yet, but it is trending at the wall and will start timing out. ${impact} Investigate before it becomes an outage — this is the warning enrichment did not have in 2026-07. OK also means "nothing ran" — liveness is prices-${envName}-${name}-no-invocations (task 0223).`,
+      alarmDescription: `The ${name} worker is running at ≥80% of its ${timeout.toHumanString()} Lambda timeout (Duration.Maximum ≥ ${durationThresholdMs} ms for two consecutive periods). It has not failed yet, but it is trending at the wall and will start timing out. ${impact} Investigate before it becomes an outage — this is the warning enrichment did not have in 2026-07. OK also means "nothing ran" — liveness is ${livenessAlarmName(envName, name as ScheduledWorker)} (task 0223).`,
       metric: metric('Duration', 'Maximum', cadence),
       threshold: durationThresholdMs,
       evaluationPeriods: 2,
@@ -218,6 +225,9 @@ function addWorkerHealthAlarms(
   // passed every local check and failed in CloudFormation.
   //
   // Three periods (not one) also absorbs a deploy window or a delayed datapoint.
+  if (LIVENESS_FROM_OWN_ALARM[name as ScheduledWorker] !== undefined) {
+    return { duration };
+  }
   const noInvocations = new cloudwatch.Alarm(
     scope,
     `${idPrefix}WorkerNoInvocationsAlarm`,
@@ -446,8 +456,6 @@ export class ObservabilityStack extends cdk.Stack {
   public readonly mvRefreshFailingAlarm: cloudwatch.Alarm;
   /** The probe cannot read `system.view_refreshes` — the three above are suppressed (0203). */
   public readonly mvRefreshUnreadableAlarm: cloudwatch.Alarm;
-  /** Live ledger-processor total-halt alarm — zero invocations (finding B / halt gap). */
-  public readonly ledgerProcessorNoInvocationsAlarm: cloudwatch.Alarm;
   /**
    * The oracle poll feed wrote nothing for 30 minutes (task 0231). The symptom
    * alarm: it catches every cause, including ones not yet imagined.
@@ -703,7 +711,7 @@ export class ObservabilityStack extends cdk.Stack {
     // explicit 0 on a pass that wrote nothing, so raw data normally exists —
     // but a pass that is invoked and then dies hard (OOM, timeout, or a killed
     // container) never reaches its publish and emits NO datapoint. That is a
-    // genuine dark feed the `-no-invocations` alarm cannot see, because the
+    // genuine dark feed an invocation count cannot see, because the
     // invocations are happening. FILL turns that absence into breaching zeros
     // (task 0222); see the `FILL(invocations, 0)` block above for the two
     // properties that were verified by measurement before relying on it.
@@ -717,7 +725,7 @@ export class ObservabilityStack extends cdk.Stack {
       'OracleDarkFeedAlarm',
       {
         alarmName: `prices-${config.envName}-oracle-dark-feed`,
-        alarmDescription: `The Reflector oracle poll wrote ZERO rows to prices.oracle_prices for 30 minutes (OracleRowsWritten = 0 across 3 consecutive 10-minute buckets) while the Lambda kept reporting success. The feed is dark. Most likely: Reflector changed lastprice units or started returning 0, so the task 0227 plausibility guard is correctly refusing every reading — check prices-${config.envName}-oracle-timestamp-rejected, which names that cause directly, and the worker ERROR logs for "reflector timestamp rejected" with the raw value. Otherwise: Soroban RPC unreachable, or the contract moved. If oracle_prices IS gaining rows, suspect the metric path rather than the feed — the publish only logs a warning on failure, so a mis-scoped namespace grant, or deploying Observability ahead of EventBridge, reads identically here. Non-critical (§2.2): the feed degrades to last-known value, but close_usd enrichment stops advancing, and 0227 showed this failing silently for five months.`,
+        alarmDescription: `The Reflector oracle poll wrote ZERO rows to prices.oracle_prices for 30 minutes (OracleRowsWritten = 0 or missing across 3 consecutive 10-minute buckets). If prices-${config.envName}-oracle shows no invocations, its schedule prices-${config.envName}-oracle-watcher is disabled or deleted: this is also the oracle's liveness alarm (task 0346). If it runs, the feed is dark. Most likely: Reflector changed lastprice units or started returning 0, so the task 0227 plausibility guard is correctly refusing every reading — check prices-${config.envName}-oracle-timestamp-rejected and the worker ERROR logs for "reflector timestamp rejected" with the raw value. Otherwise: Soroban RPC unreachable, or the contract moved. If oracle_prices IS gaining rows, suspect the metric path: a failed publish only logs a warning. Non-critical (§2.2): the feed degrades to last-known value, but close_usd enrichment stops advancing, and 0227 showed this failing silently for five months.`,
         metric: new cloudwatch.MathExpression({
           expression: 'FILL(written, 0)',
           usingMetrics: {
@@ -739,8 +747,8 @@ export class ObservabilityStack extends cdk.Stack {
         // Backstop, not the mechanism — FILL yields zeros only where the metric
         // has published at some point. A worker that has NEVER published still
         // produces no series, and BREACHING is right there too: a feed that has
-        // never written a row is also dark. An environment with the schedule
-        // disabled is covered by prices-{env}-oracle-no-invocations instead.
+        // never written a row is also dark. It is the oracle's liveness alarm
+        // too (task 0346): a disabled schedule writes nothing and pages here.
         treatMissingData: cloudwatch.TreatMissingData.BREACHING,
       },
     );
@@ -1057,7 +1065,7 @@ export class ObservabilityStack extends cdk.Stack {
             `RollupFreshness${idSuffix}Alarm`,
             {
               alarmName: `prices-${config.envName}-rollup-freshness-${table.replace('price_ohlcv_', '')}`,
-              alarmDescription: `${table} has not received a new bucket within its staleness bound (${threshold}s): the rollup chain feeding it is stalled, or upstream ingestion has halted. A rollup MV that reads stale input still reports success, so this measures the data, not the MV (task 0136/0137). Threshold is operator-tunable via config.opsAlarms.rollupLagSeconds.${table}. Check the finer tiers first — the finest stale tier is the fault, the coarser ones inherit it.`,
+              alarmDescription: `${table} has not received a new bucket within its staleness bound (${threshold}s): the rollup chain feeding it is stalled, or upstream ingestion has halted. A rollup MV that reads stale input still reports success, so this measures the data, not the MV (task 0136/0137). Threshold is operator-tunable via config.opsAlarms.rollupLagSeconds.${table}. Check the finer tiers first — the finest stale tier is the fault, the coarser ones inherit it.${table === 'price_ohlcv_1m' ? ` On 1m this is also the ingest-halt alarm (task 0346): if prices-${config.envName}-ledger-processor shows zero invocations, no doorbells are arriving; check the SNS subscription on prices-ingest, BE ledger publication and the ingest queue.` : ''}`,
               metric: new cloudwatch.Metric({
                 namespace: 'Prices/Rollup',
                 metricName: 'RollupLagSeconds',
@@ -1257,8 +1265,8 @@ export class ObservabilityStack extends cdk.Stack {
           cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
         // SQS reports 0 (not missing) on an empty-but-active queue → 0 <
         // threshold → OK. Should the metric go truly absent, missing = caught up
-        // (a real halt is caught by the separate no-invocations alarm below), so
-        // it must not breach.
+        // (a real halt is caught by rollup-freshness-1m, task 0346), so it must
+        // not breach.
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       },
     );
@@ -1275,7 +1283,7 @@ export class ObservabilityStack extends cdk.Stack {
         // Hand-rolled outside createWorkerLambda, so the liveness sentence that
         // helper appends to every worker's -errors alarm is repeated here by hand
         // (task 0223) — the third of three builders, easy to miss.
-        alarmDescription: `The live ledger-processor Lambda is throwing invocation errors (AWS/Lambda Errors ≥ 1 over 5 min). Distinct from a poison-pill doorbell (see the DLQ alarm): this is the handler crashing. Check the ledger-processor logs. OK here means no failing invocation was observed in the last period; a function that is not invoked at all publishes nothing and ALSO reads OK. Liveness is prices-${config.envName}-ledger-processor-no-invocations (task 0223).`,
+        alarmDescription: `The live ledger-processor Lambda is throwing invocation errors (AWS/Lambda Errors ≥ 1 over 5 min). Distinct from a poison-pill doorbell (see the DLQ alarm): this is the handler crashing. Check the ledger-processor logs. OK here means no failing invocation was observed in the last period; a function that is not invoked at all publishes nothing and ALSO reads OK. Liveness is prices-${config.envName}-rollup-freshness-1m: a processor that is not invoked writes no candles (tasks 0223, 0346).`,
         metric: new cloudwatch.Metric({
           namespace: 'AWS/Lambda',
           metricName: 'Errors',
@@ -2304,81 +2312,6 @@ export class ObservabilityStack extends cdk.Stack {
       `The probe cannot read system.view_refreshes, or sees none of the 12 rollup/reconcile MVs in it (task 0203), so the mv-refresh-waiting, -disabled and -failing counts are SUPPRESSED, not zero — a stuck, stopped or failing MV would go unreported. system.view_refreshes is DENIED (Code 497 ACCESS_DENIED), not grant-filtered, to an identity holding only SELECT ON prices.*. Check SHOW GRANTS FOR prices_writer (XML-managed on BE's side, BE task 0477) and add SELECT ON system.view_refreshes. If the grant is present, check that the rollup MVs exist in prices (prices-clickhouse-drift).`,
     );
 
-    // Total ingestion halt: the lag / errors / DLQ alarms above all key on the
-    // *presence* of enqueued or failed messages, so a producer-side stop (BE's
-    // S3→SNS→SQS delivery halts, the subscription is deleted, or upstream simply
-    // stops publishing) is invisible to them — the queue drains to empty, the
-    // Lambda is never invoked, and all three sit OK while live candles silently
-    // stop. This alarm closes that blind spot from the consumer side: if the
-    // ledger-processor records zero `Invocations` for two 15-min periods it has
-    // received no
-    // doorbells at all. Pubnet closes a ledger every ~5–6 s, so a healthy
-    // processor is invoked near-continuously and a 15-min silence is a genuine
-    // outage, never normal idle.
-    //
-    // `FILL(invocations, 0)` (task 0222), same as the scheduled workers above.
-    // Lambda publishes NO `Invocations` datapoint for a period with zero
-    // invocations; FILL turns that absence into real zeros so the alarm
-    // evaluates ordinary data instead of depending on missing-data semantics.
-    //
-    // ⚠️ Note this alarm was NOT observed failing. The measured failure was at
-    // `Period=3600` (the coarse sweep, 2026-08-25); temporary alarms at 60 s and
-    // 300 s both breached correctly, and this one's 900 s was never tested. It is
-    // converted anyway because FILL makes the question irrelevant rather than
-    // betting that this period happens to be unaffected — and because this is
-    // the only alarm watching a total ingestion halt from the consumer side.
-    this.ledgerProcessorNoInvocationsAlarm = new cloudwatch.Alarm(
-      this,
-      'LedgerProcessorNoInvocationsAlarm',
-      {
-        alarmName: `prices-${config.envName}-ledger-processor-no-invocations`,
-        alarmDescription:
-          'The live ledger-processor recorded zero invocations for two consecutive 15-min periods: no ledger doorbells are arriving (upstream S3→SNS→SQS delivery stopped, the subscription was removed, or the producer halted). Live ingestion is stalled at the source and candles are silently frozen. Check the SNS subscription on prices-ingest, BE ledger publication, and the ingest queue. Unlike the lag/errors/DLQ alarms this fires on the ABSENCE of throughput.',
-        metric: new cloudwatch.MathExpression({
-          expression: 'FILL(invocations, 0)',
-          usingMetrics: {
-            invocations: new cloudwatch.Metric({
-              namespace: 'AWS/Lambda',
-              metricName: 'Invocations',
-              dimensionsMap: { FunctionName: ledgerProcessorFnName },
-              statistic: 'Sum',
-              period: cdk.Duration.minutes(15),
-            }),
-          },
-          period: cdk.Duration.minutes(15),
-          label: 'InvocationsFilled',
-        }),
-        threshold: 1,
-        // 2 of 2, not 1 of 1 (task 0222, raised in review on PR #247). A single
-        // filled zero must not be able to breach this alarm on its own.
-        //
-        // The exposure is not new — `1/1` with BREACHING already meant one late
-        // `Invocations` datapoint was a breach. What changed is that FILL
-        // evaluates promptly on ordinary data, whereas the slow missing-data
-        // evaluation this task exists to remove was probably ALSO what kept the
-        // latent flap quiet. Removing the lag can convert a dormant risk into a
-        // live one, on the alarm that pages "live ingestion is stalled at the
-        // source" with both alarm and OK actions on the ops topic.
-        //
-        // Cost: a genuine halt is detected in 30 min rather than 15. Accepted —
-        // a missed 15 minutes on a halt is recoverable, whereas a flapping
-        // top-severity page teaches people to ignore the channel, which is the
-        // failure already sitting on prices-production-enrichment-errors
-        // (task 0214, in ALARM since 2026-07-27). The 3-of-3 alarms in
-        // addWorkerHealthAlarms already have this insulation; this hand-rolled
-        // one did not.
-        evaluationPeriods: 2,
-        datapointsToAlarm: 2,
-        comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
-        // Backstop only, no longer the mechanism: FILL supplies zeros for empty
-        // periods — verified with no anchor datapoint at all — so BREACHING now
-        // only covers a processor that has never published a series.
-        treatMissingData: cloudwatch.TreatMissingData.BREACHING,
-      },
-    );
-    this.ledgerProcessorNoInvocationsAlarm.addAlarmAction(snsAction);
-    this.ledgerProcessorNoInvocationsAlarm.addOkAction(snsAction);
-
     // Platform-metric health alarms for the scheduled workers (task 0112).
     //
     // These three workers each had exactly ONE alarm, and each of those reads a
@@ -2478,9 +2411,9 @@ export class ObservabilityStack extends cdk.Stack {
         // it published `Prices/Oracle`, it had no custom-metric alarm that could
         // go dark, so task 0112 left it out. Its two new alarms both read
         // metrics the worker itself publishes, which is exactly the dependency
-        // this list exists to backstop — if the function stops being invoked,
-        // -dark-feed still fires (missing data is BREACHING there), but only
-        // -no-invocations says the schedule is the reason rather than Reflector.
+        // this list exists to backstop. Task 0346 dropped its -no-invocations:
+        // if the function stops being invoked, -dark-feed fires (missing data
+        // is BREACHING there), ~15 min later (LIVENESS_FROM_OWN_ALARM).
         name: 'oracle',
         idPrefix: 'Oracle',
         functionName: workerFunctionName(config.envName, 'oracle'),
@@ -2521,6 +2454,9 @@ export class ObservabilityStack extends cdk.Stack {
         cadence: cdk.Duration.days(1),
         impact:
           'Client-certificate expiry monitoring goes dark: the mtls-notafter alarm reads Prices/Mtls MinDaysToNotAfter, which only this probe publishes. An expired cert breaks ALL ClickHouse ingestion, so silence here is the most expensive of the three.',
+        // Task 0346: 91 runs 2026-08-15..11-13 averaged 1.1 s, max 1.3 s.
+        noDurationAlarm:
+          'runs take ~1 s of a 60 s timeout; a timeout is an Error, which -errors pages on day 1, before 2 days at ≥ 48 s',
       },
     ];
 
@@ -2902,7 +2838,7 @@ export class ObservabilityStack extends cdk.Stack {
         markdown: [
           '## Ingestion',
           '',
-          'Live ledger ingestion: age of the oldest ledger notification waiting in the ingest queue, dead-letter queue depth, ledger-processor duration / errors / concurrency, and how long each candle INSERT into ClickHouse takes (p50, p95, max). A retried write is measured as one long write.',
+          'Live ledger ingestion: age of the oldest ledger notification waiting in the ingest queue, dead-letter queue depth, ledger-processor duration / errors, and how long each candle INSERT into ClickHouse takes (p50, p95, max). A retried write is measured as one long write.',
         ].join('\n'),
         width: 24,
         height: 3,
@@ -2959,7 +2895,10 @@ export class ObservabilityStack extends cdk.Stack {
         height: 6,
       }),
       new cloudwatch.GraphWidget({
-        title: 'Ledger-processor — duration, errors, concurrency',
+        // No ConcurrentExecutions since task 0347: the dashboard stays within
+        // the free tier's 50 metrics, and the queue-age widget beside it shows
+        // a processor that cannot keep up.
+        title: 'Ledger-processor — duration and errors',
         left: [
           new cloudwatch.Metric({
             namespace: 'AWS/Lambda',
@@ -2977,14 +2916,6 @@ export class ObservabilityStack extends cdk.Stack {
             dimensionsMap: { FunctionName: ledgerProcessorFnName },
             statistic: 'Sum',
             label: 'errors',
-            period: cdk.Duration.minutes(5),
-          }),
-          new cloudwatch.Metric({
-            namespace: 'AWS/Lambda',
-            metricName: 'ConcurrentExecutions',
-            dimensionsMap: { FunctionName: ledgerProcessorFnName },
-            statistic: 'Maximum',
-            label: 'concurrent executions',
             period: cdk.Duration.minutes(5),
           }),
         ],
@@ -3145,7 +3076,7 @@ export class ObservabilityStack extends cdk.Stack {
         markdown: [
           '## Scheduled workers — 7-day trend',
           '',
-          'Duration (p95) and error / throttle counts for every scheduled worker Lambda: asset discovery, supply, oracle, enrichment, coarse sweep and the three probes. The `cleanup` worker is not charted — its schedule is disabled, so it publishes no metrics.',
+          'Duration (p95) and error counts for every scheduled worker Lambda: asset discovery, supply, oracle, enrichment, coarse sweep and the three probes. The `cleanup` worker is not charted — its schedule is disabled, so it publishes no metrics.',
         ].join('\n'),
         width: 24,
         height: 3,
@@ -3161,9 +3092,11 @@ export class ObservabilityStack extends cdk.Stack {
         ...trend7d,
       }),
       new cloudwatch.GraphWidget({
-        title: 'Worker errors and throttles',
+        // No Throttles since task 0347: zero for every worker over 30 days
+        // (2026-11-03..12-03), and nine series kept the dashboard over the
+        // free tier's 50 metrics.
+        title: 'Worker errors',
         left: workerMetric('Errors', 'Sum'),
-        right: workerMetric('Throttles', 'Sum', ' (throttles)'),
         width: 12,
         height: 6,
         ...trend7d,

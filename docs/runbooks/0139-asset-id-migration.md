@@ -262,11 +262,11 @@ MUTED=(
   prices-production-rollup-mismatch-1w prices-production-rollup-mismatch-1M
   prices-production-mv-refresh-disabled prices-production-mv-refresh-waiting
   prices-production-mv-refresh-failing prices-production-mv-drift
-  prices-production-ledger-processor-lag prices-production-ledger-processor-no-invocations
+  prices-production-ledger-processor-lag
   prices-production-sdex-push-freshness prices-production-amm-push-freshness
   prices-production-coverage-sweep-unclassified prices-production-enrichment-backlog
   prices-production-oracle-dark-feed prices-production-oracle-usdc-snapshot-stalled
-  prices-production-oracle-no-invocations prices-production-asset-discovery-no-invocations
+  prices-production-asset-discovery-no-invocations
   prices-production-supply-no-invocations prices-production-enrichment-no-invocations
   prices-production-coarse-sweep-no-invocations
   prices-production-rollup-freshness-probe-errors
@@ -275,14 +275,14 @@ aws cloudwatch describe-alarms --alarm-names "${MUTED[@]}" --query 'length(Metri
 aws cloudwatch disable-alarm-actions --alarm-names "${MUTED[@]}"
 ```
 
-The count must equal `${#MUTED[@]}` (32); a lower one is a typo. Why each
+The count must equal `${#MUTED[@]}` (30; 32 before task 0346 removed two); a lower one is a typo. Why each
 group:
 
 - rollup freshness, mismatch, MV refresh and drift: the MVs are stopped from
   W5 and dropped and re-created in W10;
-- ledger-processor lag and no-invocations, sdex/amm push freshness, coverage
+- ledger-processor lag, sdex/amm push freshness, coverage
   sweep: no ledger is ingested from W3 to W13;
-- oracle, enrichment backlog and the five `-no-invocations`: their rules are
+- oracle, enrichment backlog and the four `-no-invocations`: their rules are
   disabled from W2;
 - **`prices-production-rollup-freshness-probe-errors`: the probe's orphan read
   refuses when no `price_ohlcv_1m` candle landed in the last 2 h**

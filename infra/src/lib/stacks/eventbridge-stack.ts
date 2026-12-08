@@ -433,10 +433,9 @@ export class EventBridgeStack extends cdk.Stack {
     });
     this.oracleFunction = oracle.function;
 
-    // The worker publishes its pass metrics (OracleRuns, OracleFailedRuns,
-    // OracleSymbolsQueried, OracleRowsWritten, OracleRowsSkipped,
+    // The worker publishes its pass metrics (OracleRowsWritten,
     // OracleTimestampRejected, OracleUsdRatesSnapshotted,
-    // OracleMeasuredRatesSnapshotted — task 0228) under the
+    // OracleMeasuredRatesSnapshotted — tasks 0228, 0347) under the
     // `Prices/Oracle` namespace (task 0231). PutMetricData has no
     // resource-level scoping, so it is `*` constrained to that namespace, as
     // the enrichment role below already is. The ObservabilityStack's
@@ -655,7 +654,7 @@ export class EventBridgeStack extends cdk.Stack {
     coarseSweepCfn.reservedConcurrentExecutions = 1;
 
     // Publishes CoarseSweepRowsEnriched / CoarseSweepTableFailures /
-    // CoarseSweepTablesSkipped under `Prices/Enrichment`. PutMetricData has no
+    // CoarseSweepTablesSwept / CoarseSweepDeadlineHit under `Prices/Enrichment`. PutMetricData has no
     // resource-level scoping, so it is `*` constrained to that namespace.
     coarseSweep.role.addToPolicy(
       new iam.PolicyStatement({

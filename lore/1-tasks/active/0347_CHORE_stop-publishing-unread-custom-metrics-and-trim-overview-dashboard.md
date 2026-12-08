@@ -2,7 +2,7 @@
 id: "0347"
 title: "Stop publishing 14 custom metrics (15 series) that nothing reads or that duplicate AWS/Lambda, and trim prices-production-overview to the 50-metric free tier"
 type: CHORE
-status: backlog
+status: active
 related_adr: []
 related_tasks: ["0218", "0231", "0111", "0056", "0344"]
 tags: [layer-infra, layer-workers, priority-low, effort-small, observability, cloudwatch, cost]
@@ -26,6 +26,13 @@ history:
       (13 hourly series × $0.30) + $3 (dashboard, see section 3) a month. All but
       the two DaysToNotAfter series are sent every hour, so each costs the full
       $0.30.
+  - date: 2026-12-03
+    status: active
+    who: stkrolikiewicz
+    note: >
+      In code with 0346, one PR. Re-checked: the live dashboards read none of
+      the 14. Dashboard cut from 60 to 50: the nine worker Throttles (all 0
+      for 30 days) and ledger-processor ConcurrentExecutions. Not deployed.
 ---
 
 # Stop publishing unread custom metrics; trim the overview dashboard
@@ -140,12 +147,14 @@ counts 22 unread series. This task keeps these:
 
 - [ ] None of the 14 metrics (15 series) above is published after a deploy (`list-metrics`
       stops showing them after 14 days).
-- [ ] Unit tests and doc comments are updated. The runbook's "Metrics to watch"
+- [x] Unit tests and doc comments are updated. The runbook's "Metrics to watch"
       names the AWS/Lambda metrics.
-- [ ] `prices-production-overview` has ≤ 50 distinct metrics. Synth or the
+- [x] `prices-production-overview` has ≤ 50 distinct metrics. Synth or the
       verify script checks the count, and the script still finds an imported
-      `-errors` alarm (`verify-dashboard-synth.mjs:301-314`).
-- [ ] Until Milestone 2 is accepted, the dashboard still shows what the Tranche 3
+      `-errors` alarm (`verify-dashboard-synth.mjs:301-314`). 50, check 3d.
+- [x] (Milestone 2 is accepted, confirmed by Stan on 2026-11-26, so this no
+      longer binds.) Until Milestone 2 is accepted, the dashboard still shows what the Tranche 3
       AC 8 screenshots show (`docs/scf/milestone-2-evidence.md:565-567`).
-- [ ] Agreed with the other teams on the shared account before the deploy, in
-      stellar-x402#186 and soroban-block-explorer#733.
+- [x] Agreed with the other teams on the shared account before the deploy, in
+      stellar-x402#186 and soroban-block-explorer#733. Both are merged: Oskar
+      approved #186, and Stan agreed for the explorer on 2026-12-07.
