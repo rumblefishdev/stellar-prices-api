@@ -2,7 +2,7 @@
 id: "0346"
 title: "Remove three alarms that another alarm always beats: ledger-processor-no-invocations, oracle-no-invocations, mtls-notafter-probe-duration-near-timeout"
 type: CHORE
-status: active
+status: completed
 related_adr: []
 related_tasks: ["0223", "0222", "0231", "0137", "0056", "0200", "0294", "0139", "0093", "0347"]
 tags: [layer-infra, priority-low, effort-small, observability, cloudwatch, alarms, noise]
@@ -29,6 +29,14 @@ history:
       In code with 0347, one PR. Re-checked live: the 11-22 stall fired
       freshness-1m at 22:51:23 UTC and no-invocations at 23:03:08, 11.7 min
       later. Not deployed: the last AC waits on the other teams.
+  - date: 2026-12-08
+    status: completed
+    who: stkrolikiewicz
+    note: >
+      #445 merged to develop (2e45d9db), released in #448 (prod-2026-12-08).
+      The deploy deleted the three alarms and no other (prices 90 → 87). By
+      11:20 CET no remaining alarm had changed state, and the oracle and the
+      mTLS probe had run on the new code without errors.
 ---
 
 # Remove three alarms that another alarm always beats
