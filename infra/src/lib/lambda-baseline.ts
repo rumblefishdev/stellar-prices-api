@@ -192,6 +192,27 @@ export const WORKERS_WITHOUT_HEALTH_ALARMS: Readonly<
 };
 
 /**
+ * Scheduled workers whose liveness alarm is one of their own custom-metric
+ * alarms, so they get no `-no-invocations` (task 0346). Keyed by name, valued
+ * by that alarm's suffix. It must treat missing data as BREACHING, or a worker
+ * that stops running reads OK there too: `oracle-dark-feed` does, and fires
+ * ~15 min after `-no-invocations` would have.
+ */
+export const LIVENESS_FROM_OWN_ALARM: Readonly<
+  Partial<Record<ScheduledWorker, string>>
+> = {
+  oracle: 'oracle-dark-feed',
+};
+
+/** The alarm that goes red when this worker does not run at all. */
+export function livenessAlarmName(
+  envName: string,
+  lambdaName: ScheduledWorker,
+): string {
+  return `prices-${envName}-${LIVENESS_FROM_OWN_ALARM[lambdaName] ?? `${lambdaName}-no-invocations`}`;
+}
+
+/**
  * The sentence every `-errors` alarm carries so that its OK is unambiguous
  * to an operator who did not write it (task 0223 AC 2). Two shapes: the
  * conditional-by-design one names the liveness sibling; the exempt one names
@@ -205,7 +226,7 @@ export function withLivenessNote(
   const reason = WORKERS_WITHOUT_HEALTH_ALARMS[lambdaName];
   const note =
     reason === undefined
-      ? `OK here means no failing invocation was observed in the last period; a worker that does not run at all publishes nothing and ALSO reads OK. Liveness is prices-${envName}-${lambdaName}-no-invocations, on the same alarm strip (task 0223).`
+      ? `OK here means no failing invocation was observed in the last period; a worker that does not run at all publishes nothing and ALSO reads OK. Liveness is ${livenessAlarmName(envName, lambdaName)}, on the same alarm strip (task 0223).`
       : `⚠ OK here also means nothing ran: this worker has NO liveness alarm — ${reason} (task 0223).`;
   return `${description} ${note}`;
 }

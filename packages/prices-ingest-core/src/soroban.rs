@@ -702,7 +702,7 @@ fn unresolved_from_swaps(
 /// `None`. Used only for contracts absent from the registry, to count the
 /// trades a registry gap drops (task 0291). Mirrors what each extractor reads:
 ///
-/// - Aquarius pool `trade`: `[Symbol("trade"), Address(sold), Address(bought), …]`
+/// - Aquarius pool `trade`: `[Symbol("trade"), Address(sold), Address(bought), Address(trader)]`
 ///   (all three pool kinds, `concentrated` included — task 0291 checked a
 ///   concentrated pool's `trade` against `AquariusPoolExtractor`);
 /// - Soroswap pair `swap`: `[String("SoroswapPair"), Symbol("swap")]`;
@@ -730,7 +730,10 @@ fn unregistered_pool_venue(row: &SorobanEventRow) -> Option<Venue> {
     let t0 = row.topics.first().and_then(|t| t.as_str())?;
     let is_address = |i: usize| row.topics.get(i).and_then(|t| t.as_address()).is_some();
     match t0 {
-        "trade" if is_address(1) && is_address(2) => Some(Venue::Aquarius),
+        // Four topics, the trader included (task 0345): a 3-topic `trade` is a
+        // launchpad's (`trade`, token, trader) or an order book's (`trade`,
+        // selling, buying), never an Aquarius pool's.
+        "trade" if is_address(1) && is_address(2) && is_address(3) => Some(Venue::Aquarius),
         "SoroswapPair" if topic_str(row, 1) == Some("swap") => Some(Venue::Soroswap),
         "swap" if topic_str(row, 1) == Some("sell_token") => Some(Venue::Phoenix),
         // Ordered after Phoenix's `swap`: both start at the same topic, and
@@ -1554,12 +1557,36 @@ mod tests {
             0,
         );
 
+        // Task 0345: 3-topic `trade` rows from contracts that are not Aquarius
+        // pools. A launchpad's is (`trade`, token, trader), from `CDJJA3CJ…`;
+        // the CDEXKHTL order book's is (`trade`, selling, buying).
+        let launchpad_trade = event(
+            "CDJJA3CJRZHMKKW4XRRRIT7GVIL4C4AMS4E2OJ7ZHUL5IUYBAOX7H4XZ",
+            vec![
+                TaggedValue::Symbol("trade".into()),
+                addr("CTOKEN"),
+                addr("GTRADER"),
+            ],
+            0,
+        );
+        let order_book_trade = event(
+            "CDEXKHTLZ24O7OIKNCUMA6I4KFINHOQQAHZ3RNYUH3THVKAFDLOGAXIS",
+            vec![
+                TaggedValue::Symbol("trade".into()),
+                addr("CSELLING"),
+                addr("CBUYING"),
+            ],
+            0,
+        );
+
         for row in [
             aquarius_router,
             soroswap_router,
             sushiswap_router,
             clmm,
             other_trade,
+            launchpad_trade,
+            order_book_trade,
             odd_swap,
             comet_deposit,
             newer_comet_swap,

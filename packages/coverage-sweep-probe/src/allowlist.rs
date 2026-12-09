@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn embedded_list_parses_with_the_seeded_entries() {
         let list = AllowList::embedded().expect("embedded allow-list parses");
-        assert_eq!(list.contract.len(), 42, "{list:?}");
+        assert_eq!(list.contract.len(), 46, "{list:?}");
         assert_eq!(list.wasm.len(), 1, "{list:?}");
         // The one family-wide entry left is the non-venue family (0336). The
         // temporary SushiSwap V3 (0290) and Comet BLND/USDC (0300) entries went
@@ -245,6 +245,24 @@ mod tests {
     }
 
     #[test]
+    fn the_0345_launchpads_are_allow_listed_by_contract() {
+        // Task 0345: three launchpads whose 3-topic `trade` the ledger
+        // processor took for an Aquarius pool's.
+        let list = AllowList::embedded().unwrap();
+        for id in [
+            "CDJJA3CJRZHMKKW4XRRRIT7GVIL4C4AMS4E2OJ7ZHUL5IUYBAOX7H4XZ",
+            "CDLXYTF3FA26BDZUFX7PGAIFG5VCGOEQZN4LRCB5Z5OUAKFHOEQUZH5T",
+            "CDQ4LAKS4HZI2KBAMBY46SULO4V4JVOO2C7GMUGIZBX34BGYLYS5KLT7",
+        ] {
+            assert_eq!(
+                list.match_row(id, None),
+                Some(format!("contract:{id}")),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
     fn the_next_spreadless_pool_still_pages() {
         // Task 0338 lists one pool of an AMM we do not index, not its family: a
         // new pool has to reach a human.
@@ -254,6 +272,26 @@ mod tests {
             list.match_row(
                 "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
                 Some(spreadless)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn the_cdexkhtl_order_book_is_listed_but_its_next_instance_pages() {
+        // Task 0345: a real order-book venue judged not worth indexing (2026-12-07),
+        // listed by contract, not by wasm, so a new instance reaches a human.
+        let list = AllowList::embedded().unwrap();
+        let order_book = "d6cfa312819aecce6ced38499ac27c2fdf7cf8f549f915b346264ac2346b0cf9";
+        let id = "CDEXKHTLZ24O7OIKNCUMA6I4KFINHOQQAHZ3RNYUH3THVKAFDLOGAXIS";
+        assert_eq!(
+            list.match_row(id, Some(order_book)),
+            Some(format!("contract:{id}"))
+        );
+        assert_eq!(
+            list.match_row(
+                "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+                Some(order_book)
             ),
             None
         );

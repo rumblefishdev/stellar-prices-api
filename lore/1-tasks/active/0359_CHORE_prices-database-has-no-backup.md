@@ -2,7 +2,8 @@
 id: "0359"
 title: "The prices database has no backup: the weekly Borg job covers only the explorer's database"
 type: CHORE
-status: backlog
+status: active
+assignee: stkrolikiewicz
 related_adr: ["0007"]
 related_tasks: ["0105", "0167", "0177", "0286"]
 tags: [layer-infra, priority-high, effort-medium]
@@ -16,6 +17,13 @@ history:
     note: >
       Found while reading the explorer's backup docs around the ch-prod-01
       reboot. From code and docs only, nothing measured on the box yet.
+  - date: 2026-12-08
+    status: active
+    who: stkrolikiewicz
+    note: >
+      Activated. Steps 1 and 2 done: sizes measured on the box, scope B chosen
+      (all of prices without the leftover tables, about 115 GB; the Storage Box
+      has 3.1 TB free). Step 3 gained three traps read from the backup script.
 ---
 
 # The prices database has no backup
@@ -52,24 +60,49 @@ ledger files in S3 forever. Explorer task 0685 (decision 2) proposes deleting
 them after 30 days and needs our agreement. The public ledger archive, which
 `sdex-backfill` reads, would remain.
 
-**Size.** `prices` was 250 GiB on 2026-12-04 (explorer PR 784), including `_bak_`
-tables ([[0105]], [[0177]]). Free space on the Storage Box is not measured.
+## Measurements (2026-12-08, read-only)
+
+Active parts in `prices`, 268 GB (250 GiB) in all:
+
+| Group | Tables | Size |
+|---|---|---|
+| Candles (`price_ohlcv_1m` … `1M`) | 7 | 115.2 GB |
+| Other live tables, of which `backfill_sdex_ledgers` is 260 MB | 14 | 0.3 GB |
+| Leftovers (`bak` or `0139` in the name) | 47 | 152.7 GB |
+
+- `usd_rate` is 2.3 MB and `oracle_prices` 31 MB.
+- **Storage Box:** 5.0 TB, 1.9 TB used, **3.1 TB free**. The explorer's Borg
+  repository is 617 GB of that, after deduplication.
+- **Growth:** 104.9 of the 107.3 GiB of candle parts date from 2026-11-18, the
+  day of [[0242]]'s delete; everything written since is 2.4 GiB. Expect 1–2 GB in
+  a normal week, and up to the full 115 GB after a campaign like that one.
+- **Run time:** the explorer's run takes 37 minutes. On 2026-10-04 it pushed
+  332 GB of new data in 2 h 9 min, so our first run should add about 45 minutes
+  (estimate).
+
+## Decision (2026-12-08): scope B
+
+All of `prices` without the leftovers. It fits: even if a campaign rewrote
+everything every week, the four archives kept would take about 460 GB. After a
+loss, the candles and their manual repairs come back with the restore.
+
+Still open: a weekly run can lose up to seven days of `usd_rate` and
+`oracle_prices` for good. Scope A is about 60 MB without
+`backfill_sdex_ledgers`, so a daily run of it is cheap to add later.
 
 ## Implementation Plan
 
-### Step 1: Measure
+### Step 1: Measure (done)
 
 Size per table in `prices`, and `borg info` plus free space on the Storage Box.
 
-### Step 2: Decide what to save
+### Step 2: Decide what to save (done: B)
 
 - **A: the small tables that cannot be rebuilt**, plus state tables such as
   `ingest_cursor`, `pool_registry` and `asset_metadata`. Cheap; after a loss,
   candles must be replayed.
 - **B: all of `prices` without the `_bak_` tables.** Candles come back with the
   restore; needs room on the Storage Box and a longer backup run.
-
-Start with A if B does not fit right away: A protects what would be lost for good.
 
 ### Step 3: Change the backup job (explorer repo)
 
@@ -78,7 +111,18 @@ Start with A if B does not fit right away: A protects what would be lost for goo
 - It freezes a marker table first and fails without it. `ingest_cursor` looks
   right: the ledger processor writes it last, so a frozen cursor is never ahead
   of the candles. Check the other writers.
-- Check that the job's ClickHouse user may read and freeze `prices`.
+- The job's ClickHouse user is `default`, which may already read and freeze
+  `prices`.
+- Select tables by leaving out names that match `bak|0139`, so that a new table
+  is saved by default. `_bak_` alone misses `price_ohlcv_1m__pre0139` and others.
+- **Do not name a second archive `ch-…`.** `borg prune` keeps only the last
+  archive of each week in the whole `ch-*` glob, so ours would push out the
+  explorer's. Use one archive for both databases, or another prefix with its own
+  prune.
+- `_schema.sql` holds only MergeTree tables and dictionaries. `prices` also has
+  13 materialized views and 8 views, and the restore needs them, created after
+  the data is attached.
+- A failure in `prices` must not stop the explorer's backup.
 
 ### Step 4: Prove it, then fix the docs
 
@@ -89,7 +133,7 @@ Start with A if B does not fit right away: A protects what would be lost for goo
 
 ## Acceptance Criteria
 
-- [ ] Table sizes and Storage Box free space recorded; A or B chosen
+- [x] Table sizes and Storage Box free space recorded; A or B chosen (B)
 - [ ] A scheduled run has produced an archive that contains the chosen tables
 - [ ] `usd_rate` and `oracle_prices` restored from it, row counts checked
 - [ ] No doc here claims a daily backup; the real schedule and scope are stated

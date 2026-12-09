@@ -76,6 +76,16 @@ history:
       copycat BLNT, registered anyway. Wasm-hash auto-registration: no, Comet
       pools stay manual. Part C moved to 0353. The reprice runs after the
       merge and the Compute deploy. See "Findings (2026-12-07)".
+  - date: 2026-12-09
+    status: active
+    who: okarcz
+    note: >
+      Review of PR #446 (stkrolikiewicz, approved, all non-blocking) accepted
+      in full. On the PR: the alarm description says to read the WARNs over
+      the whole ALARM span; the reprice runbook's §4 names
+      preroll-live-gap.sql instead of the HISTORICAL preroll-amm-reprice.sql.
+      Here: step 3 gains the --discover-pools WRITE, the seven WARN times,
+      the pre-roll and the sweep-probe invoke.
 ---
 
 # Comet pools missing from the registry, launchpads read as pools, and unregistered-pool has the wrong shape
@@ -318,6 +328,31 @@ that agreement gates the whole release and so the reprice.
    - a new pool can trade a SAC before anything interns it, which leaves an orphan
      asset id. The reprice doesn't heal that; add any such id to [[0242]]'s
      residual list.
+
+   After the merge and the Compute deploy, in this order (review of PR #446):
+   1. **Register the rows.** The live processor routes `STATIC_POOLS` but never
+      writes their `pool_registry` rows, and the sweep reads only
+      `pool_registry` and the allow-list. With the new binary,
+      `events-backfill --discover-pools --dry-run` (expect `to_write=2`,
+      `change="new"`, `CBFKHCZD…` and `CBGQHIZU…`), WRITE, dry run again
+      (`to_write=0`), as [[0338]] did. Skipping this leaves both pools
+      unclassified and `coverage-sweep-unclassified` in ALARM after #446 and
+      #449 ship, which fails [[0353]].
+   2. **Reprice the dropped minutes only.** Per the review, the
+      unregistered-pool WARNs for these two pools since 2026-11-10 are seven,
+      14 swaps in all, at (UTC) 11-10 14:17, 11-20 13:32, 11-30 10:45, 12-04
+      14:05, 12-04 23:12, 12-05 22:27, 12-07 10:34, plus any after 12-07; each
+      swap may sit up to a minute before its WARN. Re-read them with Logs
+      Insights before reprice: logs are kept 30 days, so the 11-10 line
+      expires around 12-10 and these times are its only record afterwards.
+      Bound each reprice range to the ledgers around those minutes, dry run
+      first.
+   3. **Pre-roll** the repriced days with `preroll-live-gap.sql`
+      (`events-sourced-amm-reprice.md` §4). Never `preroll-amm-reprice.sql`:
+      HISTORICAL since [[0286]], fails with Code 20.
+   4. Check the repriced `1m` rows got `close_usd`.
+   5. Invoke the sweep probe in a later clock hour than the last run; expect
+      neither pool among the unclassified.
 4. **B.** After or with step 1's matcher fix, without which the launchpads keep
    it firing: reshape the alarm so it stays firing while drops continue. Sum,
    period 1 h, 1 of 24, `notBreaching`. It then clears after 24 clean hours. The

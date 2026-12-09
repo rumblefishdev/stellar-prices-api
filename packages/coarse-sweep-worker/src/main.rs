@@ -173,14 +173,10 @@ async fn main() -> Result<(), lambda_runtime::Error> {
                         budget_ms,
                         "coarse sweep complete"
                     );
-                    // Published on EVERY completed run, including one that swept
-                    // nothing and one cut short by its budget — that is what makes
-                    // "ran and found nothing" distinguishable from "never reached"
-                    // (0218 AC 2) and a starved run visible (AC 4).
-                    let sm = enrichment_worker::metrics::sweep_metrics(
-                        &sum,
-                        started.elapsed().as_millis() as u64,
-                    );
+                    // Published on EVERY completed run, including one cut short by
+                    // its budget, so a starved run is visible (0218 AC 4). Whether
+                    // it ran at all is AWS/Lambda Invocations (task 0347).
+                    let sm = enrichment_worker::metrics::sweep_metrics(&sum);
                     if let Err(e) = enrichment_worker::metrics::publish(&cw, &env_name, &sm).await {
                         tracing::warn!(error = %e, "coarse sweep metric publish failed (non-fatal)");
                     }
@@ -192,17 +188,8 @@ async fn main() -> Result<(), lambda_runtime::Error> {
                     // only hide it — and "swept nothing" being indistinguishable
                     // from "failed" is exactly the defect this task exists to fix.
                     tracing::error!(error = %e, budget_ms, "coarse sweep failed");
-                    // Publish BEFORE returning Err. A failed run must leave a
-                    // datapoint, or it is indistinguishable from a run that never
-                    // happened — the Ok-only publishing this replaced was itself
-                    // part of the blind spot (0218 AC 2). Best-effort: a metric
-                    // failure must not mask the real error below.
-                    let fm = enrichment_worker::metrics::sweep_failure_metrics(
-                        started.elapsed().as_millis() as u64,
-                    );
-                    if let Err(pe) = enrichment_worker::metrics::publish(&cw, &env_name, &fm).await {
-                        tracing::warn!(error = %pe, "coarse sweep failure-metric publish failed");
-                    }
+                    // The Err is the datapoint: AWS/Lambda Errors counts it, so a
+                    // failed run is not silence (0218 AC 2, task 0347).
                     Err(lambda_runtime::Error::from(e.to_string()))
                 }
             }

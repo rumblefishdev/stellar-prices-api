@@ -28,6 +28,15 @@ history:
       against the fresh 2026-12-07 run. The 2026-11-23 list below is stale
       (five contracts gone, five new). The launchpads, CDEXKHTL and the two
       Comet pools are 0345's (PR #446).
+  - date: 2026-12-07
+    status: active
+    who: okarcz
+    note: >
+      Triaged the 2026-12-07 run: 16 unclassified, 6 of them 0345's, 10 here,
+      classified on chain. All ten allow-listed by contract (six wrappers or
+      non-markets, four tiny real AMMs as 0338 did for Spreadless). The three
+      `until` wasm entries of 0290 and 0300 pruned. Code on branch
+      fix/0353_…, not yet in a PR. Runbook §1 owner left TBD for now.
 ---
 
 # coverage-sweep-unclassified: residual untriaged since 2026-11-09
@@ -72,6 +81,59 @@ Full addresses come from the runbook §3 Logs Insights query. The run's
 `unmatched_allowlist` still lists stale entries (for example
 `CDYPJTUT…` from 2026-09-28), which are candidates for pruning.
 
+## Triage of the 2026-12-07 run
+
+The 2026-12-07 05:17 UTC run (`max_ledger` 65,866,695, window from 65,645,517):
+`unclassified 16, unclassified_events 59,357, allowlisted 19, unresolved 0`.
+
+**Six are [[0345]]'s** (PR #446): `CDEXKHTL` (58,296 events, an order book),
+the launchpads `CDJJA3CJ`, `CDQ4LAKS`, `CDLXYTF3`, and the Comet pools
+`CBFKHCZD`, `CBGQHIZU`. They leave the list when #446 is deployed.
+
+**The other ten**, classified on chain 2026-12-07 from public RPC (contract
+instance and storage, the wasm's interface, sample transactions). Outcome (c)
+means a contract that wraps or repeats a pool's trade, or prices nothing:
+
+| contract | wasm | events | what it is | outcome |
+|---|---|---|---|---|
+| `CCVENFSV…F3TR` | `b8ec4f8d` | 589 | swap aggregator with fees, also called via LI.FI; upgraded from `39cf2442` since 11-23 | (c): the pools' own events in the same tx, 6/6 sampled |
+| `CBOU2RGF…WB6P` | `ac14d1e4` | 58 | operator-run trading and LP bot on SushiSwap V3 pool `CBFY4Q26…` | (c): the pool's own swap in the same tx, 6/6 |
+| `CBDQRFSK…AUZX` | `d4affd49` | 44 | XLM/USDC best-execution swap adapter for leveraged vaults, no reserves | (c): the pool's own event in 52/52 txs (both instances) |
+| `CDG3X6GS…SMLT` | `d4affd49` | 23 | second instance of the same adapter; only two exist, one deployer, idle since 11-06 | (c) |
+| `CCS7NB2P…2DI4` | `9f19a2d1` | 8 | generic route executor | (c): SushiSwap V3 and Aquarius pool events in the same tx, 2/8 |
+| `CCX2EEVM…PO3C` | `76d69e79` | 7 | marketplace for non-fungible rights; `swap_acc` exchanges right ids, no token amount | (c): nothing to price |
+| `CDEISYZM…NBWU` | `7dea47b2` | 159 | Gravity HITZ hub AMM: every asset against HITZ, reserves in the contract; ~$2.5k TVL, ~$81 USDC volume in 7 days, 129/138 swaps by one account | real AMM, too small: listed by contract |
+| `CCZVKHKU…BFCAN` | `3151df80` | 23 | Spield PT-USTRY/USTRY yield market (Pendle-style), ~$29 of reserves | real AMM, too small: listed by contract |
+| `CBJ34RNS…CTML` | `3151df80` | 2 | second Spield PT-USTRY series, ~$2, traded only by its deployer | real AMM, too small: listed by contract |
+| `CCPZ64XU…O4HM` | `9d7954af` | 6 | Spield PT/SR market against Spield's own SR token, ~2.5 units | real AMM, too small: listed by contract |
+
+**Decided by the operator 2026-12-07:** the HITZ hub and the three Spield
+markets are listed one contract each, as [[0338]] did for the Spreadless pool,
+not as (b) with a task and a `[[wasm]] until` entry. They are real AMMs, but
+tiny, one-sided, or priced in their own tokens; Spield ships a new wasm per
+release, so a `[[wasm]]` entry would not catch the next one anyway. A new
+instance of any of these wasms still pages. Two tests pin both.
+
+**Not verified:** the source code of any of the ten wasms (none names a
+repository); network-wide instance counts per wasm (stellar.expert's API now
+returns 402, and RPC has no wasm-to-contract lookup); the events older than RPC
+retention (~7 of the 14 days), which match only by shape.
+
+The seven contracts of the older lists that this run no longer shows
+(`CCJQWK4R`, `CCCUDVUX`, `CCA56KMC`, `CDTG4XSK`, `CDZBNWTP`, `CBAM736S`,
+`CA3ROUTE`) fell out of the 14-day window and need no outcome now.
+
+**Pruning (plan step 3), decided by the operator 2026-12-07:** the run's
+`unmatched_allowlist` named 16 `[[contract]]` and 3 `[[wasm]]` entries.
+- The three `[[wasm]]` entries are removed: SushiSwap V3 `003710b3…` and
+  `95a8e001…` (`until = "0290"`) and Comet BLND/USDC `8abc2891…`
+  (`until = "0300"`). Both tasks have registered their pools; kept, the entries
+  would hide a new, unregistered pool of either family. [[0300]] listed the
+  removal as its own open clean-up item.
+- The 16 `[[contract]]` entries stay: they are permanent routers, bots and
+  other non-markets that were quiet for 14 days, and a pruned one that trades
+  again would page for nothing.
+
 ## Plan
 
 1. Classify each emitter as (a) a pool of an indexed venue, (b) an unindexed
@@ -85,8 +147,10 @@ Full addresses come from the runbook §3 Logs Insights query. The run's
 
 ## Acceptance Criteria
 
-- [ ] Every emitter above has an outcome (a), (b) or (c) recorded here
-- [ ] Allow-list PR merged; any (b) venue has its own task
+- [x] Every emitter above has an outcome (a), (b) or (c) recorded here:
+      the 2026-12-07 run's 16 ("Triage of the 2026-12-07 run")
+- [ ] Allow-list PR merged; any (b) venue has its own task (no (b): the
+      four real AMMs are listed by contract, by the operator's decision)
 - [ ] Production invoke: `coverage sweep complete` with `unclassified=0`,
       alarm OK
 - [ ] Runbook §1 owner agreed with the team and written in (the TBD is why
