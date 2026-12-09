@@ -147,7 +147,43 @@ wasm = "1f7949915027dfc31b649264be5997ad30c9d9052f570cb46ef0b8e2d5323dd8"
 reason = "Blend flash-loan bot (exec_op) swapping through the Aquarius router, older build of CAJDT2GI…; 118/118 txs also hold a registered pool's swap"
 task = "0100"
 
+[[contract]]
+id = "CCVENFSVCBYDHVOACFZXMNNYVOZ3LKXPZYU5LUI4N7KTXOKRVYD7F3TR"
+wasm = "b8ec4f8d59e71f1a8a1140295d2974b5a7723cf1d7b4ac5183c8bbe8b52ffff1"
+reason = "swap aggregator (execute_strategy over swap_xdr, static and referral fees, also called via LI.FI); its router/swap summarises a route whose Aquarius, Soroswap and Phoenix pool events sit in the same tx (6/6 sampled); upgraded from 39cf2442 between 2026-11-23 and 2026-12-07"
+task = "0353"
+
+[[contract]]
+id = "CCS7NB2PSGHZCEGR7BLVWM2OQW7S47ABWMJ6Q2A45BUSEW4WZVHA2DI4"
+wasm = "9f19a2d1aa142b2c1e0a02a160cc6d8c21e491f71ac53c46f7decdf924abc2f4"
+reason = "generic route executor (route() over steps of arbitrary contract calls, affiliate fees); its swap(swap_id, user) summarises a route through SushiSwap V3 and Aquarius pools whose own events sit in the same tx (2/8 sampled)"
+task = "0353"
+
+[[contract]]
+id = "CBDQRFSKLR5535Y5MHHF25DUSKJHIB54EXLRTNZVDEI24JW3FIA5AUZX"
+wasm = "d4affd499dcb751eabdc9cd790dc53279b7f561a80a75d8f9cae0a586a017966"
+reason = "XLM/USDC best-execution swap adapter for leveraged vaults (swap_exact_in over the Soroswap and Aquarius routers, oracle min-out), no reserves; swap_executed repeats the pool's own trade or SoroswapPair swap (52/52 txs with CDG3X6GS…)"
+task = "0353"
+
+[[contract]]
+id = "CDG3X6GSOC6YJEGSJU4ZWTQHKM2JO3G64J456RCBVJGNFTOFGQODSMLT"
+wasm = "d4affd499dcb751eabdc9cd790dc53279b7f561a80a75d8f9cae0a586a017966"
+reason = "second instance of the CBDQRFSK… swap adapter (same deployer, 2026-11-05), serving another vault set; swap_executed repeats the pool's own trade or SoroswapPair swap"
+task = "0353"
+
+[[contract]]
+id = "CBOU2RGFYP465TEWUHWYORFIG5JA5K4HZ3JXGJXTYFMERMKYJOTLWB6P"
+wasm = "ac14d1e42a125034715594c474e7f467f2624d4b3cf5e41ba7cd8804398bb8dd"
+reason = "operator-run trading and LP bot (DexTrader) on SushiSwap V3 pool CBFY4Q26…; swap_executed repeats the pool's own swap in the same tx (6/6 sampled)"
+task = "0353"
+
 # --- non-AMM emitters (permanent; phase-1 classification, task 0100) ---------
+
+[[contract]]
+id = "CCX2EEVMWOWHY65NOZBZACBIVR2ICNE2G4F56Z5Q2RHAADS5QW7ZPO3C"
+wasm = "76d69e790aba28131d25188c3ea7a63ed8eb8faaa75e34d9b0038300244dddde"
+reason = "registry and marketplace for non-fungible rights (issue, list, sale and rental escrow in USDC, arbiter, ZK-proof right-for-right swaps); swap_acc and swap exchange right ids with no token amount, so there is no price"
+task = "0353"
 
 [[contract]]
 id = "CAYDBAJBA6G2HOZF5IH4MVIXG27FABWYV3UDO5Q2CPOCFUKLXSQAL66S"
@@ -216,6 +252,24 @@ reason = "bonding-curve token launchpad (pad_created, launched, buy, bump_curve)
 task = "0323"
 
 [[contract]]
+id = "CDJJA3CJRZHMKKW4XRRRIT7GVIL4C4AMS4E2OJ7ZHUL5IUYBAOX7H4XZ"
+wasm = "030cad40859433a8c70a780cfda9d5277b427ef75f86472fdb3d5cd71d68b63f"
+reason = "token launchpad over Aquarius concentrated pools (launch creates the pool through the Aquarius router); its 3-topic trade (trade, token, trader) repeats the 4-topic trade its own pool emits for the same swap, so indexing it double-counts"
+task = "0345"
+
+[[contract]]
+id = "CDLXYTF3FA26BDZUFX7PGAIFG5VCGOEQZN4LRCB5Z5OUAKFHOEQUZH5T"
+wasm = "2025999ab8e98b8833eb6b0b4312f288aaca65114486188919f353eaad262711"
+reason = "bonding-curve token launchpad, same admin as CDJJA3CJ…; buy/sell trade against virtual reserves held in the contract, not a pool; graduate would create the pool, none graduated by 2026-11-18; upgradable"
+task = "0345"
+
+[[contract]]
+id = "CDQ4LAKS4HZI2KBAMBY46SULO4V4JVOO2C7GMUGIZBX34BGYLYS5KLT7"
+wasm = "6692f39b89caff5858b338cc28b3e3b42ee59ea094df06636ef824785a054b2a"
+reason = "bonding-curve token launchpad; its trade data carries venue: curve, and the Soroswap pair it creates at launch stays empty until graduation, none graduated by 2026-11-18"
+task = "0345"
+
+[[contract]]
 id = "CANIE64BDFKLHROLOIY2KTQVBWUZNUKZP75DLXC272QM7TIN5N3M4LVA"
 wasm = "dcdc0b1860799629c7c88804955dd7373cb6febaf069e2ba863e98ebbaa95c27"
 reason = "BLNT v3 backfill contract (verified source BLNT-Protocol/blnt-backfill-contract); swap_blnd is a fixed 1:1 BLND -> BLNT conversion (burns BLND, pays pre-funded BLNT), not a market; no admin, no upgrade"
@@ -224,30 +278,46 @@ task = "0337"
 # --- unindexed pools (one contract, not their family) -------------------------
 
 [[contract]]
+id = "CDEISYZM526FZJ4PDWNVKD7UHXFO4ATT46K47YTUQAOLWZQV64ANNBWU"
+wasm = "7dea47b29b9ab94c1ea78fa647afc7b7aa065d952cbbf38e3f326dec29547763"
+reason = "Gravity HITZ hub AMM, a real AMM (every asset paired with HITZ, reserves in the contract, hop and swap events) with no extractor; ~$2.5k TVL, ~$81 of USDC volume in 7 days, 129/138 swaps by one account; no registered pool's swap in 71 txs checked; this pool only, so a new instance of the wasm still pages"
+task = "0353"
+
+[[contract]]
+id = "CCZVKHKUHHRTAGD6CF5ZSTXNVE657RNUBYXZ5B76S473RIT454EBFCAN"
+wasm = "3151df804357e5dc3d9fd6c97302f690a8996b34ccef032945754baf6af1fbe1"
+reason = "Spield PT-USTRY/USTRY yield market, a real logit AMM (Pendle-style) with no extractor that prices only Spield's own PT; ~$29 of reserves; no registered pool's swap in its txs; this market only, so the next one still pages"
+task = "0353"
+
+[[contract]]
+id = "CBJ34RNSDLZHKTSLMLJ3WLG5R3PZ5U353PWAXK7SVILNDO64PQ5CCTML"
+wasm = "3151df804357e5dc3d9fd6c97302f690a8996b34ccef032945754baf6af1fbe1"
+reason = "Spield PT-USTRY/USTRY yield market, a second series of CCZVKHKU… (same deployer, also its only trader); prices only Spield's own PT; ~$2 of reserves; this market only"
+task = "0353"
+
+[[contract]]
+id = "CCPZ64XUKZ43PE2ZYKZTNU6C22NTOYAXEG5C2X277LOXNUAX4MNJO4HM"
+wasm = "9d7954af19be30c53548e6926a5ebe378527974eb6c67711a725b5836e4e3b13"
+reason = "Spield PT/SR yield market (srmarket 0.1.0) against Spield's own SR wrapper token; ~2.5 units of reserves, swaps by the deployer only; prices nothing outside Spield; this market only"
+task = "0353"
+
+[[contract]]
 id = "CAZE5GVMH5332L6FEGVPPDLEPVYUFGQB7ZOCH2OKKBJCBYZQ5FGKZN7L"
 wasm = "ae835560f930e73b3ac8ce0ab2b26543b815eb6bb61b0d87b894f4dc8dc6e8df"
 reason = "Spreadless USD 3pool, a real stableswap AMM (USDT0, PYUSD, USDC; amp 100) with no extractor; ~$29 of reserves and three 1-unit swaps at 2026-11-02; 0/7 txs hold a registered pool's swap; this pool only, so the next pool of the wasm still pages"
 task = "0338"
 
+[[contract]]
+id = "CDEXKHTLZ24O7OIKNCUMA6I4KFINHOQQAHZ3RNYUH3THVKAFDLOGAXIS"
+wasm = "d6cfa312819aecce6ced38499ac27c2fdf7cf8f549f915b346264ac2346b0cf9"
+reason = "oracle-gated order-book DEX, a real venue with no extractor; checked 2026-12-07: ~$400/day of real fills (arb bots, a route executor), 96 % of trades are its only maker trading with itself; not worth indexing; this contract only, so a new instance of the wasm still pages"
+task = "0345"
+
 # --- unindexed venue families (temporary, keyed by wasm) ----------------------
-
-[[wasm]]
-hash = "003710b383f9da7d650a7f719a7be479110266427817ebbed61d924505fcd7c7"
-reason = "SushiSwap V3 pools, not yet registered; new pools keep appearing, so this is keyed by wasm"
-task = "0290"
-until = "0290"
-
-[[wasm]]
-hash = "95a8e0018530226701ef8d31c7d4c2fe20ed9d7c303a14a70c3d96848ca4fa54"
-reason = "SushiSwap V3 pools (v2 code), not yet registered; new pools keep appearing, so this is keyed by wasm"
-task = "0290"
-until = "0290"
-
-[[wasm]]
-hash = "8abc28913035c07411ed5d134e6bfeab4723d97ddd4d1a22a0605d35c94d1a36"
-reason = "Comet weighted pool, Blend backstop BLND/USDC (CAS3FL6T…), a venue not yet indexed; 53k swaps since 2024-05-02"
-task = "0100"
-until = "0300"
+#
+# None at present. Task 0353 removed the SushiSwap V3 (until 0290) and Comet
+# BLND/USDC (until 0300) entries once both tasks had registered their pools, so
+# a new, unregistered pool of either family pages again.
 
 # --- non-venue families (permanent, keyed by wasm) ----------------------------
 

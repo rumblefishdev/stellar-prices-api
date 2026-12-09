@@ -194,17 +194,15 @@ mod tests {
     #[test]
     fn embedded_list_parses_with_the_seeded_entries() {
         let list = AllowList::embedded().expect("embedded allow-list parses");
-        assert_eq!(list.contract.len(), 32, "{list:?}");
-        assert_eq!(list.wasm.len(), 4, "{list:?}");
-        // Every family-wide entry is temporary and names the task that ends it
-        // (SushiSwap V3, 0290; the Comet BLND/USDC pool, 0300), except the one
-        // non-venue family (0336).
+        assert_eq!(list.contract.len(), 46, "{list:?}");
+        assert_eq!(list.wasm.len(), 1, "{list:?}");
+        // The one family-wide entry left is the non-venue family (0336). The
+        // temporary SushiSwap V3 (0290) and Comet BLND/USDC (0300) entries went
+        // in task 0353, once both tasks had registered their pools.
         assert!(
-            list.wasm.iter().all(|w| if w.not_a_venue {
-                w.hash == SECURITIES_LEDGER
-            } else {
-                w.until == "0290" || w.until == "0300"
-            }),
+            list.wasm
+                .iter()
+                .all(|w| w.not_a_venue && w.hash == SECURITIES_LEDGER),
             "{list:?}"
         );
     }
@@ -247,6 +245,24 @@ mod tests {
     }
 
     #[test]
+    fn the_0345_launchpads_are_allow_listed_by_contract() {
+        // Task 0345: three launchpads whose 3-topic `trade` the ledger
+        // processor took for an Aquarius pool's.
+        let list = AllowList::embedded().unwrap();
+        for id in [
+            "CDJJA3CJRZHMKKW4XRRRIT7GVIL4C4AMS4E2OJ7ZHUL5IUYBAOX7H4XZ",
+            "CDLXYTF3FA26BDZUFX7PGAIFG5VCGOEQZN4LRCB5Z5OUAKFHOEQUZH5T",
+            "CDQ4LAKS4HZI2KBAMBY46SULO4V4JVOO2C7GMUGIZBX34BGYLYS5KLT7",
+        ] {
+            assert_eq!(
+                list.match_row(id, None),
+                Some(format!("contract:{id}")),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
     fn the_next_spreadless_pool_still_pages() {
         // Task 0338 lists one pool of an AMM we do not index, not its family: a
         // new pool has to reach a human.
@@ -262,23 +278,48 @@ mod tests {
     }
 
     #[test]
-    fn comet_pool_family_is_allow_listed_until_0300() {
-        // Phase-1 classification (task 0100): the Comet BLND/USDC pool is a real
-        // venue we do not index yet; its family waits for task 0300.
+    fn the_cdexkhtl_order_book_is_listed_but_its_next_instance_pages() {
+        // Task 0345: a real order-book venue judged not worth indexing (2026-12-07),
+        // listed by contract, not by wasm, so a new instance reaches a human.
         let list = AllowList::embedded().unwrap();
-        let comet = "8abc28913035c07411ed5d134e6bfeab4723d97ddd4d1a22a0605d35c94d1a36";
+        let order_book = "d6cfa312819aecce6ced38499ac27c2fdf7cf8f549f915b346264ac2346b0cf9";
+        let id = "CDEXKHTLZ24O7OIKNCUMA6I4KFINHOQQAHZ3RNYUH3THVKAFDLOGAXIS";
+        assert_eq!(
+            list.match_row(id, Some(order_book)),
+            Some(format!("contract:{id}"))
+        );
         assert_eq!(
             list.match_row(
-                "CAS3FL6TLZKDGGSISDBWGGPXT3NRR4DYTZD7YOD3HMYO6LTJUVGRVEAM",
-                Some(comet)
+                "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+                Some(order_book)
             ),
-            Some(format!("wasm:{comet}"))
+            None
         );
-        assert!(
-            list.wasm
-                .iter()
-                .any(|w| w.hash == comet && w.until == "0300")
-        );
+    }
+
+    #[test]
+    fn a_new_pool_of_a_registered_family_pages_again() {
+        // Task 0353 removed the temporary entries of 0290 (SushiSwap V3) and
+        // 0300 (Comet BLND/USDC): their pools are registered, so a new pool of
+        // either wasm that is not must reach a human. `CB3A6LUP…` is the Comet
+        // sister pool left out of STATIC_POOLS because it has never traded.
+        let list = AllowList::embedded().unwrap();
+        for (id, wasm) in [
+            (
+                "CCR2CH4GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "003710b383f9da7d650a7f719a7be479110266427817ebbed61d924505fcd7c7",
+            ),
+            (
+                "CCR2CH4GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "95a8e0018530226701ef8d31c7d4c2fe20ed9d7c303a14a70c3d96848ca4fa54",
+            ),
+            (
+                "CB3A6LUPAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "8abc28913035c07411ed5d134e6bfeab4723d97ddd4d1a22a0605d35c94d1a36",
+            ),
+        ] {
+            assert_eq!(list.match_row(id, Some(wasm)), None, "{wasm}");
+        }
     }
 
     #[test]
@@ -295,6 +336,53 @@ mod tests {
     }
 
     #[test]
+    fn the_2026_12_07_emitters_are_allow_listed_by_contract() {
+        // Task 0353: the ten emitters of the 2026-12-07 sweep that 0345 did not
+        // cover. Six wrap or repeat a pool's trade or price nothing; four are
+        // tiny real AMMs listed as one market each, like 0338's Spreadless pool.
+        let list = AllowList::embedded().unwrap();
+        for id in [
+            "CCVENFSVCBYDHVOACFZXMNNYVOZ3LKXPZYU5LUI4N7KTXOKRVYD7F3TR",
+            "CCS7NB2PSGHZCEGR7BLVWM2OQW7S47ABWMJ6Q2A45BUSEW4WZVHA2DI4",
+            "CBDQRFSKLR5535Y5MHHF25DUSKJHIB54EXLRTNZVDEI24JW3FIA5AUZX",
+            "CDG3X6GSOC6YJEGSJU4ZWTQHKM2JO3G64J456RCBVJGNFTOFGQODSMLT",
+            "CBOU2RGFYP465TEWUHWYORFIG5JA5K4HZ3JXGJXTYFMERMKYJOTLWB6P",
+            "CCX2EEVMWOWHY65NOZBZACBIVR2ICNE2G4F56Z5Q2RHAADS5QW7ZPO3C",
+            "CDEISYZM526FZJ4PDWNVKD7UHXFO4ATT46K47YTUQAOLWZQV64ANNBWU",
+            "CCZVKHKUHHRTAGD6CF5ZSTXNVE657RNUBYXZ5B76S473RIT454EBFCAN",
+            "CBJ34RNSDLZHKTSLMLJ3WLG5R3PZ5U353PWAXK7SVILNDO64PQ5CCTML",
+            "CCPZ64XUKZ43PE2ZYKZTNU6C22NTOYAXEG5C2X277LOXNUAX4MNJO4HM",
+        ] {
+            assert_eq!(
+                list.match_row(id, None),
+                Some(format!("contract:{id}")),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_next_hitz_or_spield_market_still_pages() {
+        // Task 0353 lists these real AMMs one market at a time, not by family:
+        // a new instance of their code has to reach a human.
+        let list = AllowList::embedded().unwrap();
+        for wasm in [
+            "7dea47b29b9ab94c1ea78fa647afc7b7aa065d952cbbf38e3f326dec29547763",
+            "3151df804357e5dc3d9fd6c97302f690a8996b34ccef032945754baf6af1fbe1",
+            "9d7954af19be30c53548e6926a5ebe378527974eb6c67711a725b5836e4e3b13",
+        ] {
+            assert_eq!(
+                list.match_row(
+                    "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+                    Some(wasm)
+                ),
+                None,
+                "{wasm}"
+            );
+        }
+    }
+
+    #[test]
     fn match_row_prefers_contract_then_wasm() {
         let list = AllowList::embedded().unwrap();
         assert_eq!(
@@ -302,8 +390,8 @@ mod tests {
             Some(format!("contract:{AQUARIUS_ROUTER}"))
         );
         assert_eq!(
-            list.match_row("CCR2CH4G", Some(SUSHI_V3)),
-            Some(format!("wasm:{SUSHI_V3}"))
+            list.match_row("CCR2CH4G", Some(SECURITIES_LEDGER)),
+            Some(format!("wasm:{SECURITIES_LEDGER}"))
         );
         assert_eq!(list.match_row("CXYZ", Some("8abc")), None);
         assert_eq!(list.match_row("", None), None);
@@ -441,7 +529,7 @@ mod tests {
                 "CAUF4DFYSX52L2KJ4J7OFW3WDQMEUDVXNB7PG5VIC4VVOA3BCLWXDO2E",
                 None,
             ),
-            row("CSOMEPOOL", Some(SUSHI_V3)),
+            row("CSOMELEDGER", Some(SECURITIES_LEDGER)),
         ];
         let unmatched = list.unmatched_entries(&rows);
         // The five entries the rows hit are never reported...
@@ -450,7 +538,7 @@ mod tests {
             "contract:CAG5LRYQ5JVEUI5TEID72EYOVX44TTUJT5BQR2J6J77FH65PCCFAJDDH".to_string(),
             "contract:CDMIM23WOUL5CZBKX3GOA3V5R5AMVIMTCP52KCDQORWELAPLJ27WZCHL".to_string(),
             "contract:CAUF4DFYSX52L2KJ4J7OFW3WDQMEUDVXNB7PG5VIC4VVOA3BCLWXDO2E".to_string(),
-            format!("wasm:{SUSHI_V3}"),
+            format!("wasm:{SECURITIES_LEDGER}"),
         ] {
             assert!(!unmatched.contains(&hit), "{hit} reported: {unmatched:?}");
         }
@@ -463,8 +551,7 @@ mod tests {
         for missed in [
             "contract:CA7RQDMMV6E53P5EDZA5GPWBZ33AMW2ZNO42XLI2RGRIAP4QXIARUOJQ",
             "contract:CA4HEQTL2WPEUYKYKCDOHCDNIV4QHNJ7EL4J4NQ6VADP7SYHVRYZ7AW2",
-            "wasm:95a8e0018530226701ef8d31c7d4c2fe20ed9d7c303a14a70c3d96848ca4fa54",
-            "wasm:8abc28913035c07411ed5d134e6bfeab4723d97ddd4d1a22a0605d35c94d1a36",
+            "contract:CAZE5GVMH5332L6FEGVPPDLEPVYUFGQB7ZOCH2OKKBJCBYZQ5FGKZN7L",
         ] {
             assert!(unmatched.iter().any(|u| u == missed), "{missed} missing");
         }
