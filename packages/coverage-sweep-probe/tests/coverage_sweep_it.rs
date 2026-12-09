@@ -21,6 +21,7 @@
 //! is never touched: the SQL is rendered against the scratch names.
 
 use clickhouse::Client;
+use coverage_sweep_probe::allowlist::WasmEntry;
 use coverage_sweep_probe::sweep::{SweepError, SweepReport, run_sweep};
 use coverage_sweep_probe::{AllowList, SWEEP_MAX_EXECUTION_SECS, unclassified_metrics};
 
@@ -43,6 +44,9 @@ fn strkey(n: u8) -> String {
 
 const AQUARIUS_ROUTER: &str = "CBQDHNBFBZYE4MKPWBSJOPIYLW4SFSXAXUTSXJN76GNKYVYPCKWC6QUK";
 const SUSHI_V3_WASM: &str = "003710b383f9da7d650a7f719a7be479110266427817ebbed61d924505fcd7c7";
+/// The one `[[wasm]]` family left on the embedded list (task 0336, `not_a_venue`).
+const SECURITIES_LEDGER_WASM: &str =
+    "f3dd3edfd637a9654054181a9c47391ddafa723697b982698b3c9662a9df974e";
 const AQUARIUS_WASM: &str = "06f4207b0c9ef78cc595e075ded8fa40e73fdb8346e5f9281068a2d4ba1e5037";
 /// Stand-in for the unclassified `8abc2891…` POOL/swap family (full hash not
 /// needed: it is on no list).
@@ -260,7 +264,7 @@ fn ids(rows: &[coverage_sweep_probe::SweepRow]) -> Vec<String> {
 /// (A) unregistered POOL/swap, wasm 8abc2891…      → unclassified (3 events)
 /// (B) registered SoroswapPair/swap pair             → not returned by SQL
 /// (C) Aquarius router, a `[[contract]]` entry       → returned, allow-listed
-/// (D) SushiSwap V3 pool, a `[[wasm]]` family entry  → returned, allow-listed
+/// (D) securities ledger, a `[[wasm]]` family entry → returned, allow-listed
 #[tokio::test]
 #[ignore = "requires ClickHouse (local 26.3.10.60; cargo test -- --ignored)"]
 async fn unclassified_contract_is_reported_and_the_rest_are_not() {
@@ -269,7 +273,7 @@ async fn unclassified_contract_is_reported_and_the_rest_are_not() {
     f.contract(1, &a, Some(COMET_LIKE_WASM)).await;
     f.contract(2, &b, Some(SOROSWAP_PAIR_WASM)).await;
     f.contract(3, AQUARIUS_ROUTER, Some(AQUARIUS_WASM)).await;
-    f.contract(4, &d, Some(SUSHI_V3_WASM)).await;
+    f.contract(4, &d, Some(SECURITIES_LEDGER_WASM)).await;
     f.register(&b, "soroswap").await;
 
     f.events(1, 1_000_000, 3, POOL_SWAP).await;
@@ -303,7 +307,7 @@ async fn unclassified_contract_is_reported_and_the_rest_are_not() {
             AQUARIUS_ROUTER.to_string(),
             format!("contract:{AQUARIUS_ROUTER}"),
         ),
-        (d.clone(), format!("wasm:{SUSHI_V3_WASM}")),
+        (d.clone(), format!("wasm:{SECURITIES_LEDGER_WASM}")),
     ];
     expected.sort();
     assert_eq!(allowlisted, expected);
@@ -491,6 +495,8 @@ async fn an_empty_events_table_is_an_error() {
 /// (6) Back-test shape (BRIEF phase 5): the SushiSwap V3 family is hidden
 /// only by its `[[wasm]]` entry. Without that entry, every pool of the
 /// family is reported, which is how the sweep would have caught task 0290.
+/// The entry left the embedded list in task 0353 (0290 registered the
+/// family), so the test adds it back to the list it sweeps with.
 #[tokio::test]
 #[ignore = "requires ClickHouse (local 26.3.10.60; cargo test -- --ignored)"]
 async fn the_sushiswap_family_is_reported_without_its_wasm_entry() {
@@ -501,15 +507,16 @@ async fn the_sushiswap_family_is_reported_without_its_wasm_entry() {
         f.events(i64::from(i), 5_000_000, n, SWAP).await;
     }
 
-    let embedded = AllowList::embedded().unwrap();
-    let with_entry = f
-        .sweep_as_writer(&embedded, true)
-        .await
-        .expect("sweep runs");
-    let without = AllowList {
-        wasm: Vec::new(),
-        ..embedded.clone()
-    };
+    let without = AllowList::embedded().unwrap();
+    let mut with = without.clone();
+    with.wasm.push(WasmEntry {
+        hash: SUSHI_V3_WASM.to_string(),
+        reason: "SushiSwap V3 pools, not yet registered".to_string(),
+        task: "0290".to_string(),
+        until: "0290".to_string(),
+        not_a_venue: false,
+    });
+    let with_entry = f.sweep_as_writer(&with, true).await.expect("sweep runs");
     let without_entry = f.sweep_as_writer(&without, true).await.expect("sweep runs");
 
     assert!(with_entry.unclassified.is_empty(), "{with_entry:?}");
