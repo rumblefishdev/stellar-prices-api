@@ -295,6 +295,8 @@ mod tests {
     const BLNT_USDC: &str = "CDQMIKIHKA5UY3FQJ2UDTLNX3GOPD3GPNZWSPTOBVOHEUMQJQXOPC7Y3";
     const BLNT_XLM: &str = "CA5HX3D47PQZWC2E7VWXCKH4534P2NOJEOIXAWU47MI4QV2FQUYY3FLC";
     const BLND_USDC_SMALL: &str = "CCNDNFA7LEVUJRYWTSWVAA2ESZAKFO6MYOPI6E5AZT3V2UBP2MNV7QFZ";
+    const COPYCAT_BLNT_XLM: &str = "CBFKHCZDHYOWGO6QQJ4MCDYGSNSVC7IZ5SSMLV5LWV5CJUJMT5AGLKI6";
+    const COPYCAT_BLNT_USDC: &str = "CBGQHIZUV7SSZQ3MCMN7NETTDU3Z5MCQOGHJJTRD7UTQ7ZVXUGP7AKJJ";
 
     fn comet_row(id: &str) -> PoolRegistryRow {
         PoolRegistryRow {
@@ -318,26 +320,31 @@ mod tests {
                 comet_row(BLNT_XLM),
                 comet_row(COMET),
                 comet_row(COMET_V1_1),
+                comet_row(COPYCAT_BLNT_XLM),
+                comet_row(COPYCAT_BLNT_USDC),
                 comet_row(BLND_USDC_SMALL),
                 comet_row(BLNT_USDC),
             ]
         );
     }
 
-    /// ...a table holding the two Blend pools writes only the three of task
-    /// 0337 (production's state), and a table holding all five writes nothing.
+    /// ...a table holding the five pools of tasks 0300/0334/0337 (production's
+    /// state before 0345) writes only the two of task 0345, and a table holding
+    /// all seven writes nothing.
     #[test]
     fn a_static_pool_already_in_the_table_is_not_rewritten() {
         let mut loaded = Registries::new();
-        loaded.load_pool_rows(&[comet_row(COMET), comet_row(COMET_V1_1)]);
+        loaded.load_pool_rows(&[
+            comet_row(COMET),
+            comet_row(COMET_V1_1),
+            comet_row(BLNT_USDC),
+            comet_row(BLNT_XLM),
+            comet_row(BLND_USDC_SMALL),
+        ]);
         let (reg, persisted) = preload(loaded);
         assert_eq!(
             reg.pool_rows_unpersisted(&persisted),
-            vec![
-                comet_row(BLNT_XLM),
-                comet_row(BLND_USDC_SMALL),
-                comet_row(BLNT_USDC),
-            ]
+            vec![comet_row(COPYCAT_BLNT_XLM), comet_row(COPYCAT_BLNT_USDC)]
         );
 
         let mut loaded = Registries::new();
@@ -347,6 +354,8 @@ mod tests {
             comet_row(BLNT_USDC),
             comet_row(BLNT_XLM),
             comet_row(BLND_USDC_SMALL),
+            comet_row(COPYCAT_BLNT_XLM),
+            comet_row(COPYCAT_BLNT_USDC),
         ]);
         let (reg, persisted) = preload(loaded);
         assert!(reg.pool_rows_unpersisted(&persisted).is_empty());
@@ -375,6 +384,8 @@ mod tests {
                     "CAZ4Z273BBAAFL5NYNQJKEMZDQBRCPKAS4GOXDUFXPSE56M4ONBJUOVD",
                     "soroswap"
                 ),
+                (COPYCAT_BLNT_XLM, "comet"),
+                (COPYCAT_BLNT_USDC, "comet"),
                 (BLND_USDC_SMALL, "comet"),
                 (BLNT_USDC, "comet"),
             ]

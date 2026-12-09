@@ -216,6 +216,24 @@ reason = "bonding-curve token launchpad (pad_created, launched, buy, bump_curve)
 task = "0323"
 
 [[contract]]
+id = "CDJJA3CJRZHMKKW4XRRRIT7GVIL4C4AMS4E2OJ7ZHUL5IUYBAOX7H4XZ"
+wasm = "030cad40859433a8c70a780cfda9d5277b427ef75f86472fdb3d5cd71d68b63f"
+reason = "token launchpad over Aquarius concentrated pools (launch creates the pool through the Aquarius router); its 3-topic trade (trade, token, trader) repeats the 4-topic trade its own pool emits for the same swap, so indexing it double-counts"
+task = "0345"
+
+[[contract]]
+id = "CDLXYTF3FA26BDZUFX7PGAIFG5VCGOEQZN4LRCB5Z5OUAKFHOEQUZH5T"
+wasm = "2025999ab8e98b8833eb6b0b4312f288aaca65114486188919f353eaad262711"
+reason = "bonding-curve token launchpad, same admin as CDJJA3CJ…; buy/sell trade against virtual reserves held in the contract, not a pool; graduate would create the pool, none graduated by 2026-11-18; upgradable"
+task = "0345"
+
+[[contract]]
+id = "CDQ4LAKS4HZI2KBAMBY46SULO4V4JVOO2C7GMUGIZBX34BGYLYS5KLT7"
+wasm = "6692f39b89caff5858b338cc28b3e3b42ee59ea094df06636ef824785a054b2a"
+reason = "bonding-curve token launchpad; its trade data carries venue: curve, and the Soroswap pair it creates at launch stays empty until graduation, none graduated by 2026-11-18"
+task = "0345"
+
+[[contract]]
 id = "CANIE64BDFKLHROLOIY2KTQVBWUZNUKZP75DLXC272QM7TIN5N3M4LVA"
 wasm = "dcdc0b1860799629c7c88804955dd7373cb6febaf069e2ba863e98ebbaa95c27"
 reason = "BLNT v3 backfill contract (verified source BLNT-Protocol/blnt-backfill-contract); swap_blnd is a fixed 1:1 BLND -> BLNT conversion (burns BLND, pays pre-funded BLNT), not a market; no admin, no upgrade"
@@ -228,6 +246,12 @@ id = "CAZE5GVMH5332L6FEGVPPDLEPVYUFGQB7ZOCH2OKKBJCBYZQ5FGKZN7L"
 wasm = "ae835560f930e73b3ac8ce0ab2b26543b815eb6bb61b0d87b894f4dc8dc6e8df"
 reason = "Spreadless USD 3pool, a real stableswap AMM (USDT0, PYUSD, USDC; amp 100) with no extractor; ~$29 of reserves and three 1-unit swaps at 2026-11-02; 0/7 txs hold a registered pool's swap; this pool only, so the next pool of the wasm still pages"
 task = "0338"
+
+[[contract]]
+id = "CDEXKHTLZ24O7OIKNCUMA6I4KFINHOQQAHZ3RNYUH3THVKAFDLOGAXIS"
+wasm = "d6cfa312819aecce6ced38499ac27c2fdf7cf8f549f915b346264ac2346b0cf9"
+reason = "oracle-gated order-book DEX, a real venue with no extractor; checked 2026-12-07: ~$400/day of real fills (arb bots, a route executor), 96 % of trades are its only maker trading with itself; not worth indexing; this contract only, so a new instance of the wasm still pages"
+task = "0345"
 
 # --- unindexed venue families (temporary, keyed by wasm) ----------------------
 

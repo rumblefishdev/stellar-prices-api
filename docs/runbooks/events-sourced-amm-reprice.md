@@ -97,41 +97,41 @@ WHERE source IN ('soroswap','phoenix','aquarius')
 GROUP BY source ORDER BY source;
 ```
 
-### 4. Pre-roll into the coarse tables, then re-enable cleanup
+### 4. Pre-roll into the coarse tables
 
-Roll the repriced `1m` up to `1h/4h/1d/1w/1M` with the **incremental,
-non-truncating** pre-roll scoped to this reprice:
-[`schema/preroll-amm-reprice.sql`](../../packages/prices-clickhouse/schema/preroll-amm-reprice.sql).
+Roll the repriced `1m` up to `15m/1h/4h/1d/1w/1M` with the bounded, generated
+pre-roll [`schema/preroll-live-gap.sql`](../../packages/prices-clickhouse/schema/preroll-live-gap.sql),
+`{start_ts}` inclusive and `{end_ts}` exclusive, covering the repriced minutes.
+The generator aligns each tier's lower bound to its own bucket, so a coarse
+bucket straddling `start_ts` is rebuilt whole. Take the file from the repo, never
+from a copy on the box:
 
-Neither other script fits, and both are actively wrong here:
+```bash
+ssh … "docker exec -i app-clickhouse-1 clickhouse-client --multiquery \
+   --param_start_ts='<first repriced minute, day-aligned>' \
+   --param_end_ts='<day after the last repriced minute>' \
+   --receive_timeout=86400" \
+  < packages/prices-clickhouse/schema/preroll-live-gap.sql && echo "PREROLL OK"
+```
 
-| Script                    | Why NOT this one                                                                                                                                                                     |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `preroll.sql`             | Full rebuild expecting TRUNCATE-d coarse — wipes every already-pre-rolled row (the 0090 history-loss incident).                                                                      |
-| `preroll-incremental.sql` | Bounded to the pre-Soroban SDEX tail `[genesis, activation)` — the _complement_ of the range this reprice touches. Rolls the wrong side of the boundary; touches nothing 0097 wrote. |
+If the range overlaps the last 7 days, stop the reconcile MVs for the duration
+([0286-reingest-history §1a](0286-reingest-history.md#1a-stop-the-reconcile-mvs-tasks-0143--0203)).
+Then check the repriced `1m` rows carry `close_usd`; task 0338 is a worked
+example of the whole sequence.
 
-`preroll-amm-reprice.sql` scopes every statement to
-`source IN ('aquarius','phoenix','soroswap')` and the repriced window. Because
-`source` is part of the table key (`ORDER BY (asset_id, quote_asset_id, source,
-timestamp)`), SDEX coarse — including the expensive pre-Soroban tail — cannot be
-touched by it.
+Only after the pre-roll verifies may `prices-production-cleanup` be re-enabled
+(precondition 3), and only if no other task holds it disabled.
 
-Its **§0 pre-flight is complete** (2026-07-17, prod) and both former OPEN
-QUESTIONs are settled by measurement — see the script header. Params:
-`start_ts = '2024-02-20 17:00:10'`, `end_ts = '2026-07-06 09:35:16'`.
+None of the other pre-roll scripts fits:
 
-> ⚠️ **STAGE 0 DELETEs phoenix coarse rows in-window before re-inserting.** This
-> is deliberate, not optional. `version = max(ledger*1000 + op_index)`, and the
-> 5,175 swaps recovered by the Phoenix fix sit mid-bucket — they raise volume
-> _without_ raising the bucket's max ledger, so a corrected row ties with the
-> stale one on version. RMT's tie-break is not contractual, so without the
-> DELETE the fix can silently fail to reach coarse (the store of record) while
-> `1m` looks perfect. Only phoenix: soroswap has no coarse rows to contest,
-> aquarius's are unchanged. `source` is part of the table key, so the DELETEs
-> cannot touch sdex/aquarius/soroswap.
+| Script                    | Why NOT this one                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `preroll.sql`             | Full rebuild expecting TRUNCATE-d coarse — wipes every already-pre-rolled row (the 0090 history-loss incident).                                                      |
+| `preroll-amm-reprice.sql` | ⚠️ HISTORICAL since task 0286, DO NOT RUN: pre-0286 candle definition; its positional fifteen-column `INSERT`s fail with Code 20 against the eighteen-column tables. |
+| `preroll-incremental.sql` | ⚠️ HISTORICAL since task 0286, DO NOT RUN, for the same reason; it was also bounded to the pre-Soroban SDEX tail, the complement of what a reprice touches.          |
 
-Only after the pre-roll verifies (script §5): **re-enable
-`prices-production-cleanup`.**
+`preroll-amm-reprice.sql` was this step until task 0286 (the 0097 reprice ran
+it, 2026-07, with a phoenix-only STAGE 0 DELETE); its header keeps that history.
 
 ## How it works (the reuse guarantee)
 

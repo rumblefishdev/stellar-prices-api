@@ -234,7 +234,7 @@ Confirm with the same `FINAL` count below, then drop `--dry-run` to write.
 
 Some pools have no factory event, so neither `learn_factory` nor this tool can
 find them. They are registered by a committed list, `STATIC_POOLS` in
-`packages/prices-ingest-core/src/static_pools.rs`. Today it holds five pools,
+`packages/prices-ingest-core/src/static_pools.rs`. Today it holds seven pools,
 all venue `comet`:
 
 - Comet BLND/USDC `CAS3FL6TLZKDGGSISDBWGGPXT3NRR4DYTZD7YOD3HMYO6LTJUVGRVEAM`,
@@ -245,7 +245,13 @@ all venue `comet`:
   and BLNT/XLM `CA5HX3D47PQZWC2E7VWXCKH4534P2NOJEOIXAWU47MI4QV2FQUYY3FLC`,
   deployed for the BLNT launch, first swaps 2026-10-25 (task 0337);
 - Comet v1.1 BLND/USDC `CCNDNFA7LEVUJRYWTSWVAA2ESZAKFO6MYOPI6E5AZT3V2UBP2MNV7QFZ`,
-  a small pool, first swap 2026-10-23 (task 0337).
+  a small pool, first swap 2026-10-23 (task 0337);
+- Comet v1.1 copycat-BLNT/XLM `CBFKHCZDHYOWGO6QQJ4MCDYGSNSVC7IZ5SSMLV5LWV5CJUJMT5AGLKI6`
+  and copycat-BLNT/USDC `CBGQHIZUV7SSZQ3MCMN7NETTDU3Z5MCQOGHJJTRD7UTQ7ZVXUGP7AKJJ`,
+  first dropped swap 2026-11-10 (task 0345). Their "BLNT" is a copycat
+  (`BLNT-GBRDT5KN…`), not the real `BLNT-GAP2ACGH…`, and each pool holds ~$1:
+  their prices are meaningless. They are registered so their swaps stop
+  paging `unregistered-pool`.
 
 - The live processor and the events-backfill reprice route it from the list,
   with or without a table row.
