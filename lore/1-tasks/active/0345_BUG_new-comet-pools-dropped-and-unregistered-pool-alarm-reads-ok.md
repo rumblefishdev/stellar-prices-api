@@ -329,30 +329,7 @@ that agreement gates the whole release and so the reprice.
      asset id. The reprice doesn't heal that; add any such id to [[0242]]'s
      residual list.
 
-   After the merge and the Compute deploy, in this order (review of PR #446):
-   1. **Register the rows.** The live processor routes `STATIC_POOLS` but never
-      writes their `pool_registry` rows, and the sweep reads only
-      `pool_registry` and the allow-list. With the new binary,
-      `events-backfill --discover-pools --dry-run` (expect `to_write=2`,
-      `change="new"`, `CBFKHCZD…` and `CBGQHIZU…`), WRITE, dry run again
-      (`to_write=0`), as [[0338]] did. Skipping this leaves both pools
-      unclassified and `coverage-sweep-unclassified` in ALARM after #446 and
-      #449 ship, which fails [[0353]].
-   2. **Reprice the dropped minutes only.** Per the review, the
-      unregistered-pool WARNs for these two pools since 2026-11-10 are seven,
-      14 swaps in all, at (UTC) 11-10 14:17, 11-20 13:32, 11-30 10:45, 12-04
-      14:05, 12-04 23:12, 12-05 22:27, 12-07 10:34, plus any after 12-07; each
-      swap may sit up to a minute before its WARN. Re-read them with Logs
-      Insights before reprice: logs are kept 30 days, so the 11-10 line
-      expires around 12-10 and these times are its only record afterwards.
-      Bound each reprice range to the ledgers around those minutes, dry run
-      first.
-   3. **Pre-roll** the repriced days with `preroll-live-gap.sql`
-      (`events-sourced-amm-reprice.md` §4). Never `preroll-amm-reprice.sql`:
-      HISTORICAL since [[0286]], fails with Code 20.
-   4. Check the repriced `1m` rows got `close_usd`.
-   5. Invoke the sweep probe in a later clock hour than the last run; expect
-      neither pool among the unclassified.
+   After the deploy: the commands are in "After the deploy (release #451)" below.
 4. **B.** After or with step 1's matcher fix, without which the launchpads keep
    it firing: reshape the alarm so it stays firing while drops continue. Sum,
    period 1 h, 1 of 24, `notBreaching`. It then clears after 24 clean hours. The
@@ -365,6 +342,162 @@ that agreement gates the whole release and so the reprice.
    are part A's, which leaves ten. The alarm itself clears
    only when [[0323]]'s latch and the next Monday sweep allow it, which is outside
    this task.
+
+## After the deploy (release #451)
+
+Run in this order once `deploy-production.yml` for #451 has finished green.
+Each step says where it runs. Prod ClickHouse reads go through `chq`; the
+`events-backfill` runs are on the prod host as ClickHouse `default`.
+
+**0. Verify the deploy shipped (local machine, read-only).**
+
+```bash
+for f in ledger-processor coverage-sweep-probe; do
+  AWS_PROFILE=soroban-readonly aws lambda get-function-configuration \
+    --region eu-central-1 --function-name prices-production-$f \
+    --query '[FunctionName,LastModified]' --output text
+done
+AWS_PROFILE=soroban-readonly aws cloudwatch describe-alarms --region eu-central-1 \
+  --alarm-names prices-production-ledger-processor-unregistered-pool \
+  --query 'MetricAlarms[0].[Period,EvaluationPeriods,StateValue]' --output text
+```
+
+Expect both `LastModified` after the workflow's deploy step, and `3600 24 …`.
+
+**1. Build a new `events-backfill` from develop and copy it (local machine).**
+An older binary lacks the two pools and reports a false `to_write=0` ([[0338]]).
+
+```bash
+git switch develop && git pull --ff-only
+cargo lambda build --release -p events-backfill --target x86_64-unknown-linux-musl
+scp -i ~/.ssh/sorban-prod_ed25519 target/lambda/events-backfill/bootstrap \
+  deploy@168.119.73.161:~/events-backfill
+```
+
+**2. Write the two registry rows (prod host, under tmux).** The live processor
+routes `STATIC_POOLS` but never writes their rows, and the sweep reads only
+`pool_registry` and the allow-list.
+
+```bash
+ssh -i ~/.ssh/sorban-prod_ed25519 deploy@168.119.73.161
+tmux new -s 0345
+TIP=$(docker exec app-clickhouse-1 clickhouse-client -q \
+  "SELECT max(ledger_sequence) FROM default.soroban_events")
+read -rs CH_PW
+CLICKHOUSE_PASSWORD="$CH_PW" ~/events-backfill --discover-pools \
+  --start "$TIP" --end "$TIP" --clickhouse-url http://localhost:8123 --dry-run
+```
+
+Expect two `change="new"` lines, `CBFKHCZD…` and `CBGQHIZU…`, `venue="comet"`,
+then `to_write=2 per_venue={"comet": 2}`. Any `change="changed"`: stop. Then the
+same command without `--dry-run`, then the dry run again: `to_write=0`.
+
+**3. Invoke the sweep probe (local machine).** In a later clock hour than its
+last run. Needs a role allowed to invoke, not `soroban-readonly`.
+
+```bash
+aws lambda invoke --region eu-central-1 \
+  --function-name prices-production-coverage-sweep-probe /dev/stdout
+```
+
+Expect `coverage sweep complete` with `unclassified=0` in
+`/aws/lambda/prices-production-coverage-sweep-probe`, and
+`prices-production-coverage-sweep-unclassified` OK within about an hour. A
+contract still unclassified: runbook 0100 §3 (the `grep -a -c` on the deployed
+bootstrap). This also closes [[0353]]'s production criterion.
+
+**4. Find the swap minutes and their ledgers (`chq`, read-only).** BE's own
+events are the record, so this does not depend on the WARNs, whose 11-10 line
+leaves CloudWatch around 12-10. The review counted seven WARNs, 14 swaps
+(UTC 11-10 14:17, 11-20 13:32, 11-30 10:45, 12-04 14:05, 12-04 23:12,
+12-05 22:27, 12-07 10:34); this query should agree, plus any up to the deploy.
+
+```sql
+WITH
+  pools AS (
+    SELECT id FROM default.soroban_contracts FINAL
+    WHERE contract_id IN ('CBFKHCZDHYOWGO6QQJ4MCDYGSNSVC7IZ5SSMLV5LWV5CJUJMT5AGLKI6',
+                          'CBGQHIZUV7SSZQ3MCMN7NETTDU3Z5MCQOGHJJTRD7UTQ7ZVXUGP7AKJJ')),
+  lg AS (
+    SELECT sequence, min(closed_at) AS closed_at FROM default.ledgers
+    WHERE sequence > 65000000 AND closed_at >= '2026-11-01 00:00:00'
+    GROUP BY sequence),
+  swaps AS (
+    SELECT toStartOfMinute(lg.closed_at) AS minute, count() AS events
+    FROM default.soroban_events e INNER JOIN lg ON lg.sequence = e.ledger_sequence
+    WHERE e.ledger_sequence > 65000000 AND e.event_type = 1
+      AND e.contract_id IN (SELECT id FROM pools)
+    GROUP BY minute)
+SELECT s.minute, s.events, min(lg.sequence) AS first_ledger, max(lg.sequence) AS last_ledger
+FROM swaps s INNER JOIN lg ON toStartOfMinute(lg.closed_at) = s.minute
+GROUP BY s.minute, s.events ORDER BY s.minute
+```
+
+`events` counts every contract event of the pools in that minute, not only
+swaps. Each row's `first_ledger`–`last_ledger` is one whole minute: the reprice
+ranges below are these, so no other venue's minute is cut in half.
+
+**5. Reprice those minutes (prod host, same tmux).** Plain reprice, no
+`DELETE`: an enriched row sits at `version + 1`, so the reprice fills only empty
+minutes and leaves other venues' rows alone ([[0338]]). Fill `RANGES` from
+step 4, one `first:last` per row:
+
+```bash
+RANGES="<first:last> <first:last> …"   # from step 4
+for r in $RANGES; do
+  CLICKHOUSE_PASSWORD="$CH_PW" ~/events-backfill \
+    --start "${r%%:*}" --end "${r##*:}" \
+    --clickhouse-url http://localhost:8123 --dry-run
+done
+```
+
+The dry run must show `comet` ticks in each range. Then the loop again without
+`--dry-run`. Then count what came back (`chq`):
+
+```sql
+SELECT toDate(timestamp) AS day, count() AS candles, sum(trade_count) AS trades
+FROM prices.price_ohlcv_1m FINAL
+WHERE source = 'comet' AND timestamp >= '2026-11-10 00:00:00'
+GROUP BY day ORDER BY day
+```
+
+Record the per-day trades here. A copycat-BLNT trade may land under a SAC-keyed
+orphan id if the SAC traded before anything interned its classic
+(`BLNT-GBRDT5KN…`); any such id goes on [[0242]]'s residual list.
+
+**6. `close_usd` on the repriced rows (`chq`).** Enrichment fills
+`close_usd = 0` rows by itself within minutes (0338: about 90 s).
+
+```sql
+SELECT count() FROM prices.price_ohlcv_1m FINAL
+WHERE source = 'comet' AND timestamp >= '2026-11-10 00:00:00' AND close_usd = 0
+```
+
+If it stays non-zero after 15 minutes: `coarse-repair --table price_ohlcv_1m
+--start-month 202611 --end-month 202612 --skip-snapshot`.
+
+**7. Pre-roll (prod host).** Only the days older than the 7-day reconcile
+window on the day you run it; the reconcile MVs repair the newer ones within an
+hour. On 2026-12-10 that is 11-10, 11-20 and 11-30, one day each, with
+`preroll-live-gap.sql` taken from the repo (never `preroll-amm-reprice.sql`,
+HISTORICAL since [[0286]]). From the local machine, repo root on develop:
+
+```bash
+for d in 2026-11-10:2026-11-11 2026-11-20:2026-11-21 2026-11-30:2026-12-01; do
+  ssh -i ~/.ssh/sorban-prod_ed25519 deploy@168.119.73.161 \
+    "docker exec -i app-clickhouse-1 clickhouse-client --multiquery \
+     --param_start_ts='${d%%:*} 00:00:00' --param_end_ts='${d##*:} 00:00:00' \
+     --receive_timeout=86400" \
+    < packages/prices-clickhouse/schema/preroll-live-gap.sql && echo "PREROLL OK $d"
+done
+```
+
+Then check comet agrees across tiers for those days (1m vs 1d trades), and
+the next coarse sweep restores any `sdex` rows the pre-roll left at
+`close_usd = 0` (0338 saw 72).
+
+**8. Close out.** Record the counts above, tick the reprice criterion, and
+check `ledger-processor-unregistered-pool` stays OK (no new WARN) for 24 h.
 
 ## Acceptance Criteria
 
