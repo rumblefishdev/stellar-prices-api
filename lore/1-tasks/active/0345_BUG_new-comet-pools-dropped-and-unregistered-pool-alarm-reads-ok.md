@@ -496,8 +496,27 @@ Then check comet agrees across tiers for those days (1m vs 1d trades), and
 the next coarse sweep restores any `sdex` rows the pre-roll left at
 `close_usd = 0` (0338 saw 72).
 
-**8. Close out.** Record the counts above, tick the reprice criterion, and
-check `ledger-processor-unregistered-pool` stays OK (no new WARN) for 24 h.
+**8. Close out.** Record the counts above and tick the reprice criterion.
+Then watch `ledger-processor-unregistered-pool`. It has been in ALARM since
+2026-11-24 11:27 UTC, at about 56 events an hour, every WARN on 12-09 naming
+only `CDEXKHTL` as `aquarius`, which the 4-topic matcher drops. So:
+
+- `UnregisteredPoolEvents` is zero from the first hour after the deploy;
+- the alarm stays in ALARM about 24 h after the deploy, since the new shape
+  looks back over 24 hourly periods that still hold the old drops, then goes OK;
+- still in ALARM after that: read the WARNs over the whole ALARM span, as the
+  description says, since a second contract adds no new message.
+
+```bash
+AWS_PROFILE=soroban-readonly aws cloudwatch get-metric-statistics --region eu-central-1 \
+  --namespace Prices/Ingest --metric-name UnregisteredPoolEvents \
+  --dimensions Name=Environment,Value=production --period 3600 --statistics Sum \
+  --start-time "$(date -u -d '-6 hours' +%FT%TZ)" --end-time "$(date -u +%FT%TZ)" \
+  --query 'sort_by(Datapoints,&Timestamp)[].[Timestamp,Sum]' --output text
+```
+
+No datapoint after the deploy hour means zero (the processor publishes only
+non-zero counts).
 
 ## Acceptance Criteria
 
