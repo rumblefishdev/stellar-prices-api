@@ -313,6 +313,24 @@ wasm = "d6cfa312819aecce6ced38499ac27c2fdf7cf8f549f915b346264ac2346b0cf9"
 reason = "oracle-gated order-book DEX, a real venue with no extractor; checked 2026-12-07: ~$400/day of real fills (arb bots, a route executor), 96 % of trades are its only maker trading with itself; not worth indexing; this contract only, so a new instance of the wasm still pages"
 task = "0345"
 
+[[contract]]
+id = "CBX6KRT74ZPSIJFNTOX2RWKVIGMWYDUE6ZNMHRZVEYSUIGDCT2IM4KYA"
+wasm = "b309d27970c3d7cba1cd8286ebe92e01be484e54667d2594e2afa28dc47bfe51"
+reason = "lx_swap fee wrapper over the SushiSwap router CDMIM23W… (interface: swap, router, collector; no reserves); its swap repeats the pool's own event in the same tx; one caller; this contract only"
+task = "0360"
+
+[[contract]]
+id = "CD3GFAWOOD7H2I7HQYUSEVK4O57P2D4NP3FRWDXERJUNCTYL5LEX62RR"
+wasm = "e54550f24076a2f3616512b784ebe0115ebcc7143d8f6e658a52fd78da59adba"
+reason = "lx_swap fee wrapper over the Aquarius router CBQDHNBF… (same collector as CBX6KRT7…, a separate wasm per router); no reserves; its swap repeats the pool's own event in the same tx; this contract only"
+task = "0360"
+
+[[contract]]
+id = "CBBVKTOTBDMGL4GBGI5W7KY6QJY6AK5UOB3H5U4MU2YQPY76VTGTCETA"
+wasm = "9a6408dbb50021cb0c9ac54e438e41c24bb636c0e870c6602b323be2f071df15"
+reason = "escrowed OTC offer book (create_batch, accept, settle): fixed-price bilateral offers, not a market; checked 2026-12-10: one offer, open, unfilled; this contract only"
+task = "0360"
+
 # --- unindexed venue families (temporary, keyed by wasm) ----------------------
 #
 # None at present. Task 0353 removed the SushiSwap V3 (until 0290) and Comet

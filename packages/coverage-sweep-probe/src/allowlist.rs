@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn embedded_list_parses_with_the_seeded_entries() {
         let list = AllowList::embedded().expect("embedded allow-list parses");
-        assert_eq!(list.contract.len(), 46, "{list:?}");
+        assert_eq!(list.contract.len(), 49, "{list:?}");
         assert_eq!(list.wasm.len(), 1, "{list:?}");
         // The one family-wide entry left is the non-venue family (0336). The
         // temporary SushiSwap V3 (0290) and Comet BLND/USDC (0300) entries went
@@ -357,6 +357,42 @@ mod tests {
                 list.match_row(id, None),
                 Some(format!("contract:{id}")),
                 "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_2026_12_09_emitters_are_allow_listed_by_contract() {
+        // Task 0360: two lx_swap fee wrappers (one wasm per router they wrap)
+        // and an OTC offer book, new after the 2026-12-07 sweep. Listed by
+        // contract, so a further instance of any of these wasms still pages.
+        let list = AllowList::embedded().unwrap();
+        for (id, wasm) in [
+            (
+                "CBX6KRT74ZPSIJFNTOX2RWKVIGMWYDUE6ZNMHRZVEYSUIGDCT2IM4KYA",
+                "b309d27970c3d7cba1cd8286ebe92e01be484e54667d2594e2afa28dc47bfe51",
+            ),
+            (
+                "CD3GFAWOOD7H2I7HQYUSEVK4O57P2D4NP3FRWDXERJUNCTYL5LEX62RR",
+                "e54550f24076a2f3616512b784ebe0115ebcc7143d8f6e658a52fd78da59adba",
+            ),
+            (
+                "CBBVKTOTBDMGL4GBGI5W7KY6QJY6AK5UOB3H5U4MU2YQPY76VTGTCETA",
+                "9a6408dbb50021cb0c9ac54e438e41c24bb636c0e870c6602b323be2f071df15",
+            ),
+        ] {
+            assert_eq!(
+                list.match_row(id, Some(wasm)),
+                Some(format!("contract:{id}")),
+                "{id}"
+            );
+            assert_eq!(
+                list.match_row(
+                    "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+                    Some(wasm)
+                ),
+                None,
+                "{wasm}"
             );
         }
     }
