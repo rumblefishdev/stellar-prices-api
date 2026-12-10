@@ -24,6 +24,14 @@ history:
       Activated. Steps 1 and 2 done: sizes measured on the box, scope B chosen
       (all of prices without the leftover tables, about 115 GB; the Storage Box
       has 3.1 TB free). Step 3 gained three traps read from the backup script.
+  - date: 2026-12-09
+    status: active
+    who: stkrolikiewicz
+    note: >
+      Step 3 done: explorer #788 merged and deployed to ch-prod-01, then the job
+      run by hand (14:36–15:53 CET). Archive prices-20261209T141116Z: 115.4 GB,
+      88.9 GB stored, 42 min; the 47 leftover tables skipped, ch-* count
+      unchanged. First scheduled run: Sunday 2026-12-13 03:30 UTC.
 ---
 
 # The prices database has no backup
@@ -104,7 +112,7 @@ Size per table in `prices`, and `borg info` plus free space on the Storage Box.
 - **B: all of `prices` without the `_bak_` tables.** Candles come back with the
   restore; needs room on the Storage Box and a longer backup run.
 
-### Step 3: Change the backup job (explorer repo)
+### Step 3: Change the backup job (explorer repo) (done: explorer #788)
 
 - Cover `prices`. The script lists tables, writes the schema and writes the UUID
   map for one database, so it needs a second pass or a second job.
@@ -134,7 +142,9 @@ Size per table in `prices`, and `borg info` plus free space on the Storage Box.
 ## Acceptance Criteria
 
 - [x] Table sizes and Storage Box free space recorded; A or B chosen (B)
-- [ ] A scheduled run has produced an archive that contains the chosen tables
+- [x] A scheduled run has produced an archive that contains the chosen tables
+      (a manual run of the deployed job on 2026-12-09, as agreed in explorer #788:
+      `prices-20261209T141116Z`)
 - [ ] `usd_rate` and `oracle_prices` restored from it, row counts checked
 - [ ] No doc here claims a daily backup; the real schedule and scope are stated
 - [ ] Our answer to explorer 0685 decision 2 is given with this in mind

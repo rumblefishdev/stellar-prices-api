@@ -5,7 +5,7 @@ type: BUG
 status: active
 assignee: okarcz
 related_adr: []
-related_tasks: ["0334", "0337", "0338", "0300", "0291", "0100", "0323", "0242", "0080"]
+related_tasks: ["0334", "0337", "0338", "0300", "0291", "0100", "0323", "0242", "0080", "0353", "0360"]
 tags: [layer-ingest, layer-infra, aquarius, priority-high, effort-medium, observability, alarms, pool-registry, comet]
 links:
   - "../../../packages/prices-ingest-core/src/static_pools.rs"
@@ -86,6 +86,26 @@ history:
       preroll-live-gap.sql instead of the HISTORICAL preroll-amm-reprice.sql.
       Here: step 3 gains the --discover-pools WRITE, the seven WARN times,
       the pre-roll and the sweep-probe invoke.
+  - date: 2026-12-09
+    status: active
+    who: okarcz
+    note: >
+      Release #451 deployed (prod-2026-12-09 = 9c272af4). Post-deploy steps
+      0-7 run 19:19-20:58 UTC, after stkrolikiewicz's prices backup finished:
+      both Comet pools registered (1,008 -> 1,010), 14 dropped trades repriced
+      in 7 minutes and pre-rolled, all tiers agree. The probe reports
+      unclassified=3, all new since the 12-07 sweep (moved to 0353). Step 8
+      (unregistered-pool back to OK) is due about 2026-12-10 14:00 UTC.
+      Runbook corrected: CH host, step 4 alias, enrichment cadence.
+  - date: 2026-12-10
+    status: active
+    who: okarcz
+    note: >
+      Ticked the matcher, STATIC_POOLS and 13-emitter criteria (shipped in
+      #446, released in #451), and the other-teams agreement: stkrolikiewicz
+      approved #446 before the merge. Left open: the 8 pools behind CDJJA3CJ
+      (only CDBZ5OVS confirmed registered) and the alarm criterion, both for
+      step 8 after 14:00 UTC.
 ---
 
 # Comet pools missing from the registry, launchpads read as pools, and unregistered-pool has the wrong shape
@@ -349,6 +369,11 @@ Run in this order once `deploy-production.yml` for #451 has finished green.
 Each step says where it runs. Prod ClickHouse reads go through `chq`; the
 `events-backfill` runs are on the prod host as ClickHouse `default`.
 
+⚠️ The mTLS read endpoint is `https://ch.sorobanscan.com/` (same host,
+168.119.73.161). The old `ch.sorobanscan.rumblefish.dev` returns NXDOMAIN
+since the move to sorobanscan.com (soroban-block-explorer 0659/0665); a `chq`
+still pointing there fails with `Could not resolve host`.
+
 **0. Verify the deploy shipped (local machine, read-only).**
 
 ```bash
@@ -419,19 +444,23 @@ WITH
     WHERE contract_id IN ('CBFKHCZDHYOWGO6QQJ4MCDYGSNSVC7IZ5SSMLV5LWV5CJUJMT5AGLKI6',
                           'CBGQHIZUV7SSZQ3MCMN7NETTDU3Z5MCQOGHJJTRD7UTQ7ZVXUGP7AKJJ')),
   lg AS (
-    SELECT sequence, min(closed_at) AS closed_at FROM default.ledgers
+    SELECT sequence, min(closed_at) AS closed_min FROM default.ledgers
     WHERE sequence > 65000000 AND closed_at >= '2026-11-01 00:00:00'
     GROUP BY sequence),
   swaps AS (
-    SELECT toStartOfMinute(lg.closed_at) AS minute, count() AS events
+    SELECT toStartOfMinute(lg.closed_min) AS minute, count() AS events
     FROM default.soroban_events e INNER JOIN lg ON lg.sequence = e.ledger_sequence
     WHERE e.ledger_sequence > 65000000 AND e.event_type = 1
       AND e.contract_id IN (SELECT id FROM pools)
     GROUP BY minute)
 SELECT s.minute, s.events, min(lg.sequence) AS first_ledger, max(lg.sequence) AS last_ledger
-FROM swaps s INNER JOIN lg ON toStartOfMinute(lg.closed_at) = s.minute
+FROM swaps s INNER JOIN lg ON toStartOfMinute(lg.closed_min) = s.minute
 GROUP BY s.minute, s.events ORDER BY s.minute
 ```
+
+The alias must not be `closed_at`: ClickHouse substitutes an alias into the
+`WHERE` of the same `SELECT`, which then reads `min(closed_at) >= …` and fails
+with `Code: 184 ILLEGAL_AGGREGATION`. The first run on 2026-12-09 hit this.
 
 `events` counts every contract event of the pools in that minute, not only
 swaps. Each row's `first_ledger`–`last_ledger` is one whole minute: the reprice
@@ -466,14 +495,18 @@ orphan id if the SAC traded before anything interned its classic
 (`BLNT-GBRDT5KN…`); any such id goes on [[0242]]'s residual list.
 
 **6. `close_usd` on the repriced rows (`chq`).** Enrichment fills
-`close_usd = 0` rows by itself within minutes (0338: about 90 s).
+`close_usd = 0` rows by itself, but `prices-production-enrichment` runs on
+`rate(1 hour)` (passes at :44 on 2026-12-09), so a row waits up to an hour.
+0338's "about 90 s" was a write that happened to land just before a pass.
+Pre-roll (step 7) only after the repriced rows have `close_usd`, or the
+coarse tiers take the zeros.
 
 ```sql
 SELECT count() FROM prices.price_ohlcv_1m FINAL
 WHERE source = 'comet' AND timestamp >= '2026-11-10 00:00:00' AND close_usd = 0
 ```
 
-If it stays non-zero after 15 minutes: `coarse-repair --table price_ohlcv_1m
+If it stays non-zero after the next pass: `coarse-repair --table price_ohlcv_1m
 --start-month 202611 --end-month 202612 --skip-snapshot`.
 
 **7. Pre-roll (prod host).** Only the days older than the 7-day reconcile
@@ -518,23 +551,93 @@ AWS_PROFILE=soroban-readonly aws cloudwatch get-metric-statistics --region eu-ce
 No datapoint after the deploy hour means zero (the processor publishes only
 non-zero counts).
 
+### Results (2026-12-09, run 19:19-20:58 UTC)
+
+Run after stkrolikiewicz's first prices backup finished
+(soroban-block-explorer #788, archive `prices-20261209T141116Z`). Secrets went
+in on stdin (`printf '%s\n' "$CH_PW" | ssh -T … 'read -r CLICKHOUSE_PASSWORD; …'`),
+not `read -rs` in tmux; every command was a short, rerunnable SSH call.
+
+- **0.** Lambdas updated 13:53:44 / 13:54:27 UTC; unregistered-pool alarm
+  `3600 24 ALARM`. `UnregisteredPoolEvents`: 41-61 an hour up to the
+  13:16 UTC hour, no datapoint after it.
+- **1-2.** Binary built from develop `530ca608`. Dry run: the two pools
+  `change="new"`, `to_write=2 per_venue={"comet": 2}`, no `changed`. Written
+  19:33:41 UTC; registry 1,008 -> 1,010 pools, comet 5 -> 7, `token0`/`token1`
+  empty like the other five. Second dry run `to_write=0`.
+- **3.** Probe invoked 19:35 UTC: `unclassified=3 unclassified_events=9
+  allowlisted=33 unresolved=0` (window 65,689,559-65,910,737). None of the
+  12-07 sweep's 16 is left. The three are new since that run and go to
+  [[0353]]: `CBX6KRT7…4KYA` (wasm `b309d279`, 5) and `CD3GFAWO…62RR`
+  (`e54550f2`, 2), one `lx_swap` router deployed twice and called only by
+  `GCVZ2EHC…`, whose sampled tx carries the pools' own events; and
+  `CBBVKTOT…CETA` (`9a6408db`, 2), an OTC offer book with no fill. The alarm
+  stays in ALARM until those are listed.
+- **4.** Seven minutes, 2 events each, none after 12-07 (the WARN times are
+  one minute later than the ledger close times):
+  11-10 14:16 `65406824:65406835`, 11-20 13:31 `65579084:65579095`,
+  11-30 10:44 `65749868:65749879`, 12-04 14:04 `65821382:65821393`,
+  12-04 23:11 `65827945:65827956`, 12-05 22:26 `65844682:65844693`,
+  12-07 10:33 `65870486:65870497`.
+- **5.** Dry run, then 11-10 alone, then the other six. Comet ticks per minute
+  4, 2, 2, 2, 6, 2, 2, against 2 and 4 already stored in the 11-10 and
+  12-04 23:11 minutes: **14 trades came back**, one copycat-BLNT/XLM and one
+  copycat-BLNT/USDC row per minute. Zero unresolved pools, failed
+  dispatches, unproven SAC swaps or decimal drops. The reprice rewrites every
+  venue's row in its minute at a version 2-3 below the stored one: all 228
+  duplicated keys of the other venues still return the row written before
+  the run under `FINAL` (checked by part time). The run interned copycat BLNT
+  as classic `BLNT-GBRDT5KN…` with SAC `CBZAURTT…`: no orphan id, nothing for
+  [[0242]].
+- **6.** The 11-10 rows were enriched by the 19:44 pass, the other twelve by
+  the 20:44 pass; all 14 have `close_usd` (about $0.0036-0.0045).
+- **7.** `preroll-live-gap.sql` for 11-10, then 11-20 and 11-30 after the
+  20:44 pass. Comet trades per day, 1m = 1h = 1d:
+
+  | day | before | after | back |
+  |---|---|---|---|
+  | 11-10 | 275 | 277 | 2 |
+  | 11-20 | 213 | 215 | 2 |
+  | 11-30 | 163 | 165 | 2 |
+  | 12-04 | 374 | 378 | 4 |
+  | 12-05 | 495 | 497 | 2 |
+  | 12-07 | 228 | 230 | 2 |
+
+  12-04 to 12-07 were already aligned by the reconcile MVs. Every other venue
+  also agrees across the three tiers on all six days. The comet 1m rows at
+  `close_usd = 0` (1-2 on some days) predate the run.
+- **8.** Open: `ledger-processor-unregistered-pool` should be OK after about
+  2026-12-10 14:00 UTC.
+
 ## Acceptance Criteria
 
-- [ ] `unregistered_pool_venue` counts a `trade` as Aquarius only with an
+- [x] `unregistered_pool_venue` counts a `trade` as Aquarius only with an
       address in topic[3], and a test pins that a 3-topic launchpad `trade` counts
-      nothing.
+      nothing. (PR #446, `prices-ingest-core/src/soroban.rs`; released in #451.)
 - [ ] The three launchpads, and `CDEXKHTL` once checked on chain, are in
       `allowlist.toml` with a reason each, and none is in `prices.pool_registry`. The 8 pools behind `CDJJA3CJ` are checked to be
       registered.
-- [ ] Both Comet pools are in `STATIC_POOLS`.
-- [ ] The dropped minutes of both Comet pools are repriced, with the count
+      2026-12-10: the four are in `allowlist.toml` on master (PR #446, test
+      `the_0345_launchpads_are_allow_listed_by_contract`). Of the 8 pools only
+      the sampled `CDBZ5OVS…` is confirmed in `pool_registry` (as `aquarius`,
+      `wasm_hash` empty like every Aquarius row, so the pools' wasm `155a17b9`
+      cannot be counted there; the launchpad's instance storage does not list
+      them). Open: confirm the rest, or accept step 8 (no `UnregisteredPoolEvents`
+      since the deploy) as evidence for every one that traded.
+- [x] Both Comet pools are in `STATIC_POOLS`. (PR #446,
+      `prices-ingest-core/src/static_pools.rs`; registered on prod 2026-12-09.)
+- [x] The dropped minutes of both Comet pools are repriced, with the count
       of swaps that came back, and any orphan asset id is on [[0242]]'s list.
+      (2026-12-09: 7 minutes, 14 trades, no orphan id; see "Results".)
 - [x] Decision on wasm-hash auto-registration recorded here: no, Comet pools
       stay manual (Findings, 2026-12-07).
 - [ ] `ledger-processor-unregistered-pool` stays ALARM for 24 h after the last
       drop. Its description names the Comet fix. A synth test pins the shape.
-- [ ] Each of the 13 emitters of the 2026-11-16 sweep is classified, allowlisted
+- [x] Each of the 13 emitters of the 2026-11-16 sweep is classified, allowlisted
       with a reason, or has its own task, and the sweep's next run lists none of
-      them. (Moved to [[0353]], against a fresh sweep.)
-- [ ] The alarm change is agreed with the other teams on the shared account
+      them. (Moved to [[0353]], against a fresh sweep. The 12-09 19:35 UTC probe
+      lists none of the 12-07 run's 16; the three newer ones are [[0360]].)
+- [x] The alarm change is agreed with the other teams on the shared account
       before it is deployed, in stellar-x402#186 and soroban-block-explorer#733.
+      (Agreed through review instead: stkrolikiewicz approved PR #446 before it
+      merged, which the operator counts as the other teams' agreement.)
