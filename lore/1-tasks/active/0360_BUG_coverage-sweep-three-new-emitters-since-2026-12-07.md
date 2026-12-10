@@ -48,6 +48,22 @@ Preliminary classification from public RPC samples, recorded in [[0345]]
 | `CD3GFAWOOD7H2I7HQYUSEVK4O57P2D4NP3FRWDXERJUNCTYL5LEX62RR` | `e54550f2…` | 2 | second deployment of the same router | (c) |
 | `CBBVKTOTBDMGL4GBGI5W7KY6QJY6AK5UOB3H5U4MU2YQPY76VTGTCETA` | `9a6408db…` | 2 (1 tx) | OTC offer book, offer not filled | (c) |
 
+## Triage (2026-12-10, on chain from public RPC)
+
+Wasm fetched and hashed per contract; interface read from the wasm;
+read-only calls simulated.
+
+| contract | wasm | what it is | outcome |
+|---|---|---|---|
+| `CBX6KRT7…4KYA` | `b309d279…` | `lx_swap` fee wrapper: `swap`, `router`, `collector`, constructor; no reserves. `router()` = SushiSwap router `CDMIM23W…` (already listed, [[0290]]); `collector()` = `GAMZFXIJ…` | (c): repeats the pool's own event in the same tx |
+| `CD3GFAWO…62RR` | `e54550f2…` | the same wrapper, built against the Aquarius router: `router()` = `CBQDHNBF…` (listed, [[0087]]), same collector | (c) |
+| `CBBVKTOT…CETA` | `9a6408db…` | escrowed OTC offer book (`create_batch`, `accept`, `settle`, `reclaim`; makers, takers, commission). `swap_count` = 1: offer 1 is `Open`, unfilled (sell 119,990 of `CDW7AN75…` for `CCW67TSZ…`, taker "Anyone", expires 2027-03) | (c): fixed-price bilateral offers, not a market |
+
+**Decided by the operator 2026-12-10:** the two wrappers are listed one
+`[[contract]]` each, not as a `not_a_venue` `[[wasm]]`: each router target got
+its own wasm, so a wasm entry would likely miss the next wrapper anyway. A new
+instance of any of the three wasms still pages; a test pins it.
+
 ## Implementation
 
 - Confirm each outcome on chain per runbook 0100 §3 (more sample txs).
@@ -58,7 +74,8 @@ Preliminary classification from public RPC samples, recorded in [[0345]]
 
 ## Acceptance Criteria
 
-- [ ] Each of the three has an outcome recorded here, confirmed on chain
+- [x] Each of the three has an outcome recorded here, confirmed on chain
+      ("Triage (2026-12-10…)")
 - [ ] Allow-list PR merged and released
 - [ ] Production invoke: `coverage sweep complete` with `unclassified=0`,
       alarm OK (or any newer emitter recorded and handled the same way)
