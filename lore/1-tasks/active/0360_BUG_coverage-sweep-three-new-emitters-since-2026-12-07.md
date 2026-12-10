@@ -92,6 +92,14 @@ for now, so `prices-production-coverage-sweep-unclassified` stays in ALARM and
 in the daily stuck-alarm digest until it is decided. Options when it is: list
 by contract (as CDEXKHTL in [[0345]] and the 0353 AMMs), or a (b) venue task.
 
+**Re-checked 2026-12-10 17:01 UTC:** no trade since 12:18 UTC; at 16:00 UTC the
+book emitted `OrderbookPhasesChanged` (back to `OpenForTrading`) and
+`IsDynamicCheckEnabledUpdated`, a scheduled trading session, not an abandoned
+test. **Decided by the operator:** decide after the Monday 2026-12-14 05:17 UTC
+sweep, which shows its activity over the full window and any other new
+emitter; then one PR for all of them, released Monday (no prod changes on a
+Friday).
+
 ## Implementation
 
 - Confirm each outcome on chain per runbook 0100 §3 (more sample txs).
