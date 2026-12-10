@@ -5,7 +5,7 @@ type: BUG
 status: active
 assignee: okarcz
 related_adr: []
-related_tasks: ["0323", "0100", "0290", "0336", "0214"]
+related_tasks: ["0323", "0100", "0290", "0336", "0214", "0345", "0360"]
 tags: [layer-backend, priority-medium, effort-medium, observability, coverage, soroban, alarms]
 links:
   - "../../../docs/runbooks/0100-coverage-sweep-triage.md"
@@ -37,6 +37,15 @@ history:
       non-markets, four tiny real AMMs as 0338 did for Spreadless). The three
       `until` wasm entries of 0290 and 0300 pruned. Code on branch
       fix/0353_…, not yet in a PR. Runbook §1 owner left TBD for now.
+  - date: 2026-12-10
+    status: active
+    who: okarcz
+    note: >
+      Allow-list merged in PR #449 and released in #451 (prod-2026-12-09,
+      9c272af4). The 12-09 19:35 UTC probe invoke lists none of the 12-07
+      run's 16; the three emitters new since then moved to 0360 by the
+      operator's decision, and the probe criterion now covers the 12-07 set.
+      Stays active: runbook §1 owner left TBD by the operator.
 ---
 
 # coverage-sweep-unclassified: residual untriaged since 2026-11-09
@@ -149,9 +158,12 @@ The seven contracts of the older lists that this run no longer shows
 
 - [x] Every emitter above has an outcome (a), (b) or (c) recorded here:
       the 2026-12-07 run's 16 ("Triage of the 2026-12-07 run")
-- [ ] Allow-list PR merged; any (b) venue has its own task (no (b): the
+- [x] Allow-list PR merged; any (b) venue has its own task (no (b): the
       four real AMMs are listed by contract, by the operator's decision)
-- [ ] Production invoke: `coverage sweep complete` with `unclassified=0`,
-      alarm OK
+      (PR #449, released in #451 on 2026-12-09)
+- [x] Production invoke: `coverage sweep complete` lists none of the
+      2026-12-07 run's 16 emitters. (Narrowed 2026-12-10 by the operator's
+      decision: the 12-09 19:35 UTC invoke gave `unclassified=3`, all three
+      new since 12-07; they, `unclassified=0` and alarm OK moved to [[0360]].)
 - [ ] Runbook §1 owner agreed with the team and written in (the TBD is why
       this went unnoticed for three runs)
