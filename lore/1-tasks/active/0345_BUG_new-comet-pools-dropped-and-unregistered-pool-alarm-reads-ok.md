@@ -5,7 +5,7 @@ type: BUG
 status: active
 assignee: okarcz
 related_adr: []
-related_tasks: ["0334", "0337", "0338", "0300", "0291", "0100", "0323", "0242", "0080"]
+related_tasks: ["0334", "0337", "0338", "0300", "0291", "0100", "0323", "0242", "0080", "0353", "0360"]
 tags: [layer-ingest, layer-infra, aquarius, priority-high, effort-medium, observability, alarms, pool-registry, comet]
 links:
   - "../../../packages/prices-ingest-core/src/static_pools.rs"
@@ -97,6 +97,15 @@ history:
       unclassified=3, all new since the 12-07 sweep (moved to 0353). Step 8
       (unregistered-pool back to OK) is due about 2026-12-10 14:00 UTC.
       Runbook corrected: CH host, step 4 alias, enrichment cadence.
+  - date: 2026-12-10
+    status: active
+    who: okarcz
+    note: >
+      Ticked the matcher, STATIC_POOLS and 13-emitter criteria (shipped in
+      #446, released in #451), and the other-teams agreement: stkrolikiewicz
+      approved #446 before the merge. Left open: the 8 pools behind CDJJA3CJ
+      (only CDBZ5OVS confirmed registered) and the alarm criterion, both for
+      step 8 after 14:00 UTC.
 ---
 
 # Comet pools missing from the registry, launchpads read as pools, and unregistered-pool has the wrong shape
@@ -602,13 +611,21 @@ not `read -rs` in tmux; every command was a short, rerunnable SSH call.
 
 ## Acceptance Criteria
 
-- [ ] `unregistered_pool_venue` counts a `trade` as Aquarius only with an
+- [x] `unregistered_pool_venue` counts a `trade` as Aquarius only with an
       address in topic[3], and a test pins that a 3-topic launchpad `trade` counts
-      nothing.
+      nothing. (PR #446, `prices-ingest-core/src/soroban.rs`; released in #451.)
 - [ ] The three launchpads, and `CDEXKHTL` once checked on chain, are in
       `allowlist.toml` with a reason each, and none is in `prices.pool_registry`. The 8 pools behind `CDJJA3CJ` are checked to be
       registered.
-- [ ] Both Comet pools are in `STATIC_POOLS`.
+      2026-12-10: the four are in `allowlist.toml` on master (PR #446, test
+      `the_0345_launchpads_are_allow_listed_by_contract`). Of the 8 pools only
+      the sampled `CDBZ5OVS…` is confirmed in `pool_registry` (as `aquarius`,
+      `wasm_hash` empty like every Aquarius row, so the pools' wasm `155a17b9`
+      cannot be counted there; the launchpad's instance storage does not list
+      them). Open: confirm the rest, or accept step 8 (no `UnregisteredPoolEvents`
+      since the deploy) as evidence for every one that traded.
+- [x] Both Comet pools are in `STATIC_POOLS`. (PR #446,
+      `prices-ingest-core/src/static_pools.rs`; registered on prod 2026-12-09.)
 - [x] The dropped minutes of both Comet pools are repriced, with the count
       of swaps that came back, and any orphan asset id is on [[0242]]'s list.
       (2026-12-09: 7 minutes, 14 trades, no orphan id; see "Results".)
@@ -616,8 +633,11 @@ not `read -rs` in tmux; every command was a short, rerunnable SSH call.
       stay manual (Findings, 2026-12-07).
 - [ ] `ledger-processor-unregistered-pool` stays ALARM for 24 h after the last
       drop. Its description names the Comet fix. A synth test pins the shape.
-- [ ] Each of the 13 emitters of the 2026-11-16 sweep is classified, allowlisted
+- [x] Each of the 13 emitters of the 2026-11-16 sweep is classified, allowlisted
       with a reason, or has its own task, and the sweep's next run lists none of
-      them. (Moved to [[0353]], against a fresh sweep.)
-- [ ] The alarm change is agreed with the other teams on the shared account
+      them. (Moved to [[0353]], against a fresh sweep. The 12-09 19:35 UTC probe
+      lists none of the 12-07 run's 16; the three newer ones are [[0360]].)
+- [x] The alarm change is agreed with the other teams on the shared account
       before it is deployed, in stellar-x402#186 and soroban-block-explorer#733.
+      (Agreed through review instead: stkrolikiewicz approved PR #446 before it
+      merged, which the operator counts as the other teams' agreement.)
