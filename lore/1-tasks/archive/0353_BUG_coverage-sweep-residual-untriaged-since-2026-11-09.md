@@ -2,10 +2,10 @@
 id: "0353"
 title: "coverage-sweep-unclassified has been in ALARM since 2026-11-09 — 16 swap emitters (2,091 events) untriaged and growing"
 type: BUG
-status: active
+status: completed
 assignee: okarcz
 related_adr: []
-related_tasks: ["0323", "0100", "0290", "0336", "0214", "0345", "0360"]
+related_tasks: ["0323", "0100", "0290", "0336", "0214", "0345", "0360", "0363"]
 tags: [layer-backend, priority-medium, effort-medium, observability, coverage, soroban, alarms]
 links:
   - "../../../docs/runbooks/0100-coverage-sweep-triage.md"
@@ -46,6 +46,15 @@ history:
       run's 16; the three emitters new since then moved to 0360 by the
       operator's decision, and the probe criterion now covers the 12-07 set.
       Stays active: runbook §1 owner left TBD by the operator.
+  - date: 2026-12-10
+    status: completed
+    who: okarcz
+    note: >
+      Closed. The 2026-12-07 run's 16 emitters all have an outcome: six went
+      with 0345 (#446), ten were allow-listed by contract here (#449, released
+      in #451), and the three stale wasm entries were pruned. The emitters new
+      since 12-07 are 0360's. The runbook §1 owner criterion is deferred to
+      0363 (docs only), by the operator's decision.
 ---
 
 # coverage-sweep-unclassified: residual untriaged since 2026-11-09
@@ -166,4 +175,5 @@ The seven contracts of the older lists that this run no longer shows
       decision: the 12-09 19:35 UTC invoke gave `unclassified=3`, all three
       new since 12-07; they, `unclassified=0` and alarm OK moved to [[0360]].)
 - [ ] Runbook §1 owner agreed with the team and written in (the TBD is why
-      this went unnoticed for three runs)
+      this went unnoticed for three runs) (deferred to [[0363]], a docs task,
+      by the operator's decision 2026-12-10)
