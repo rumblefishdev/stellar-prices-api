@@ -25,6 +25,14 @@ history:
     note: >
       Activated: the coverage-sweep alarm stays in ALARM (and in the daily
       stuck-alarm digest) until these three are listed.
+  - date: 2026-12-10
+    status: active
+    who: okarcz
+    note: >
+      The three listed (#453) and released (#454, prod-2026-12-10). The probe
+      matches all three but finds a fourth emitter, CC3UY463, a permissioned
+      AMA1/XUSDT order book with its first two trades today; left unclassified
+      by the operator's decision (wait and see), so the alarm stays in ALARM.
 ---
 
 # Three new swap emitters since the 2026-12-07 sweep
@@ -64,6 +72,26 @@ read-only calls simulated.
 its own wasm, so a wasm entry would likely miss the next wrapper anyway. A new
 instance of any of the three wasms still pages; a test pins it.
 
+## Release and probe (2026-12-10)
+
+PR #453 merged into `develop`; released in #454, `deploy-production.yml` run
+48539790544, `prod-2026-12-10` = `d89434fd` = `master`. Production diff (posted
+on #454): Lambda code keys only, 2 in Compute and 10 in EventBridge; no
+configuration, alarm or IAM change. Probe Lambda updated 12:10:31 UTC.
+
+Probe invoked 12:45 UTC (window 65,701,913–65,923,091): `rows=37
+allowlisted=36 unclassified=1 unclassified_events=2 unresolved=0`. All three
+entries above matched. The one left is new since this morning:
+
+| contract | wasm | what it is |
+|---|---|---|
+| `CC3UY463ZNXWUL73G5AXBVJY7EUX4GGWA4MPUI5I6MQIQBTYSIHBOM3X` | `4d6abb0d5dfae9b2450c694e123f1f4f2e614bd109c6b383a03d36d49b2b6bf8` | permissioned central limit order book (whitelist and access-control contracts, price collar, trading phases), AMA1 (`CCWN3BSK…`, issuer `GBJQSD33…`) against XUSDT (`CDU7VBRK…`, issuer `GAOJFTFC…`). Its own trades, no pool event beside them. Trade ids 1 and 2, its first ever: 09:19:31 UTC (ledger 65,920,622) and 12:18:51 UTC (65,922,774), about 11 and 12 XUSDT at price 1,100. 1 buy and 7 sell orders open; not in `pool_registry` |
+
+**Decided by the operator 2026-12-10: wait and see.** It is left unclassified
+for now, so `prices-production-coverage-sweep-unclassified` stays in ALARM and
+in the daily stuck-alarm digest until it is decided. Options when it is: list
+by contract (as CDEXKHTL in [[0345]] and the 0353 AMMs), or a (b) venue task.
+
 ## Implementation
 
 - Confirm each outcome on chain per runbook 0100 §3 (more sample txs).
@@ -76,6 +104,7 @@ instance of any of the three wasms still pages; a test pins it.
 
 - [x] Each of the three has an outcome recorded here, confirmed on chain
       ("Triage (2026-12-10…)")
-- [ ] Allow-list PR merged and released
+- [x] Allow-list PR merged and released (#453, release #454,
+      `prod-2026-12-10`)
 - [ ] Production invoke: `coverage sweep complete` with `unclassified=0`,
       alarm OK (or any newer emitter recorded and handled the same way)
