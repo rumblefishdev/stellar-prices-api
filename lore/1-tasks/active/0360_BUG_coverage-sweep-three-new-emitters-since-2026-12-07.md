@@ -2,7 +2,8 @@
 id: "0360"
 title: "coverage-sweep-unclassified: three swap emitters new since the 2026-12-07 run (an lx_swap router deployed twice, an OTC offer book)"
 type: BUG
-status: backlog
+status: active
+assignee: okarcz
 related_adr: []
 related_tasks: ["0353", "0345"]
 tags: [layer-backend, priority-medium, effort-small, coverage-sweep, alarms]
@@ -18,6 +19,12 @@ history:
     note: >
       Spawned from 0353 by the operator's decision: 0353 covers the 2026-12-07
       run's 16 emitters; these three appeared after it and are triaged here.
+  - date: 2026-12-10
+    status: active
+    who: okarcz
+    note: >
+      Activated: the coverage-sweep alarm stays in ALARM (and in the daily
+      stuck-alarm digest) until these three are listed.
 ---
 
 # Three new swap emitters since the 2026-12-07 sweep
