@@ -2259,11 +2259,14 @@ Scaled-up at high traffic (DB-relevant):
   inputs and per-source `min_volume_usd` thresholding before writing
   `prices.current_prices`. Oracle data is exposed read-only via
   `/oracles/...` and does not feed primary price fields.
-- **Backup RPO is daily Borg** on the Hetzner box (BE-managed; BE Cluster B
-  agreement). Demotion from RDS PITR is acknowledged in ADR 0007 §Negative;
-  OHLCV data has a natural replay path from BE's S3 archive (BE ADR 0006
-  indefinite retention) so daily-granularity restore is operationally
-  acceptable.
+- **Backup is weekly Borg** on the Hetzner box (BE-managed, task 0359): every
+  Sunday from 03:30 UTC the explorer's job archives all of `prices` except the
+  leftover copies (names with `bak` or `0139`) as `prices-<stamp>` on the
+  Storage Box, and keeps 4 weekly archives. A restore from it was tested on
+  2026-12-14. RPO is up to 7 days: OHLCV data replays from BE's S3 archive (BE
+  ADR 0006 indefinite retention), but `usd_rate` and `oracle_prices` readings
+  since the last archive are lost for good. Procedure: the explorer's
+  [`docs/backups.md`](https://github.com/rumblefishdev/soroban-block-explorer/blob/develop/docs/backups.md). Demotion from RDS PITR: ADR 0007 (amended 2026-12-14).
 
 ---
 
@@ -2295,7 +2298,7 @@ CH, torn down after the cloud push lands.
 | BE evolves `default.*` schema in ways that conflict with prices-api views                 | ADR 0007 §3.7: prices-api owns `prices.*` unilaterally; any cross-DB read into `default.*` is wrapped in a named `prices.*` view so the breakage surface is narrow and reviewable.                                                        |
 | Cross-cloud network outage (AWS ↔ Hetzner)                                                | Lambdas tolerate connect failures with exponential-backoff retry; SNS delivery retries the message; BE's S3 retention (indefinite per BE ADR 0006) supports replay of arbitrary windows by re-firing PutObject events. No data-loss path. |
 | mTLS cert expiry not detected                                                             | CloudWatch NotAfter alarm fires 30 days before expiry; 1-year manual rotation cadence; revocation = CA rotation.                                                                                                                          |
-| Hetzner box backup RPO is daily Borg, not RDS PITR                                        | Accepted in ADR 0007 §Negative. OHLCV data has natural replay path from BE's S3 archive; daily-granularity restore is operationally acceptable.                                                                                           |
+| Hetzner box backup RPO is weekly Borg (up to 7 days), not RDS PITR                        | Accepted in ADR 0007 (amended 2026-12-14). OHLCV replays from BE's S3 archive; `usd_rate` and `oracle_prices` readings since the last archive cannot be re-derived and are lost.                                                          |
 | BE's `backfill-runner` produces incorrect or incomplete rows in the **local** Stream 1 CH | Gap detection: after the AMM CLI's cloud push, prices-api checks for contiguous OHLCV coverage from Soroban activation to present. Any gaps trigger a targeted archive-read for the missing ledger ranges.                                |
 | BE's `backfill-runner` evolves between the prep step and the AMM CLI run                  | Pin a known-good `backfill-runner` version for the workstation prep. Re-pin and re-populate the local instance if BE ships an incompatible change.                                                                                        |
 
