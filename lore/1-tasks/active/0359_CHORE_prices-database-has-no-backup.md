@@ -32,6 +32,17 @@ history:
       run by hand (14:36–15:53 CET). Archive prices-20261209T141116Z: 115.4 GB,
       88.9 GB stored, 42 min; the 47 leftover tables skipped, ch-* count
       unchanged. First scheduled run: Sunday 2026-12-13 03:30 UTC.
+  - date: 2026-12-14
+    status: active
+    who: stkrolikiewicz
+    note: >
+      Restore drill from the first scheduled archive, prices-20261213T043143Z,
+      into a throwaway ClickHouse 26.3 on the box (no network, own data dir):
+      every part attached (usd_rate 179, oracle_prices 20). Against production
+      up to the archive's last row, FINAL: usd_rate 301,040 rows, content hash
+      equal; oracle_prices 967,652 rows, equal but for 2 Reflector readings of
+      04:30:00 that production re-wrote after the backup (same price, raw_data
+      {"asset":…} → {"symbol":…}).
 ---
 
 # The prices database has no backup
@@ -145,6 +156,7 @@ Size per table in `prices`, and `borg info` plus free space on the Storage Box.
 - [x] A scheduled run has produced an archive that contains the chosen tables
       (a manual run of the deployed job on 2026-12-09, as agreed in explorer #788:
       `prices-20261209T141116Z`)
-- [ ] `usd_rate` and `oracle_prices` restored from it, row counts checked
+- [x] `usd_rate` and `oracle_prices` restored from it, row counts checked
+      (2026-12-14, from `prices-20261213T043143Z`; history has the numbers)
 - [ ] No doc here claims a daily backup; the real schedule and scope are stated
 - [ ] Our answer to explorer 0685 decision 2 is given with this in mind
