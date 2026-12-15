@@ -2,7 +2,7 @@
 id: "0359"
 title: "The prices database has no backup: the weekly Borg job covers only the explorer's database"
 type: CHORE
-status: active
+status: completed
 assignee: stkrolikiewicz
 related_adr: ["0007"]
 related_tasks: ["0105", "0167", "0177", "0286"]
@@ -59,6 +59,14 @@ history:
       a restored prices refills only from kept files, and one missed Sunday run
       makes the oldest of the 4 weekly archives ~35 days old. Spawned 0364 for
       the docs once the lifecycle ships.
+  - date: 2026-12-15
+    status: completed
+    who: stkrolikiewicz
+    note: >
+      All five criteria met; closed after #455 merged (ADR 0007 amendment, both
+      overviews). The 35-day answer to explorer 0685 decision 2 lasts until
+      0366 ships: from then the processor refills from the public lake and
+      needs no kept files (0365, 0366; 0364 closed in 0366's PR).
 ---
 
 # The prices database has no backup

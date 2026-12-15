@@ -205,7 +205,8 @@ the short version:
   tenant uses CH's first-class multi-tenant primitives.
 - **No data-loss path.** BE's indefinite S3 retention (BE ADR
   0006) + Lambda async retry + DLQ provides structural durability
-  end-to-end; no intermediate queue needed.
+  end-to-end; no intermediate queue needed. _Amended: the processor reads a
+  file BE no longer holds from the public lake — § Amendment (2026-12-15)._
 
 ---
 
@@ -290,7 +291,8 @@ if BE rejects the separate-database shape in §3.
   MV chain).
 - **Replay story strengthened.** BE's indefinite S3 retention
   means prices-api can replay arbitrary windows by re-firing
-  S3 events.
+  S3 events. _Amended: replay no longer depends on BE keeping its files —
+  § Amendment (2026-12-15)._
 
 ### Negative
 
@@ -336,6 +338,19 @@ So §Negative's "Recovery RPO is daily Borg" reads **up to 7 days**. OHLCV data
 still replays from BE's S3 archive. `usd_rate` and `oracle_prices` do not: their
 readings since the last archive are lost for good. The procedure is the
 explorer's [`docs/backups.md`](https://github.com/rumblefishdev/soroban-block-explorer/blob/develop/docs/backups.md).
+
+## Amendment (2026-12-15) — replay reads the public lake
+
+BE may stop keeping its ledger files: its task 0685 proposes a 30-day
+lifecycle on the bucket, and no S3 bucket at all once its ingestion moves to
+Hetzner. The processor no longer depends on them (task 0366). It resumes from
+its cursor and reads each file from BE's bucket, or, where the bucket lacks it,
+from the public Stellar data lake (`aws-public-blockchain`,
+`v1.1/stellar/ledgers/pubnet/`, read anonymously), whose files gave the same
+rows over 80,000 ledgers (task 0365). So OHLCV data replays after a restore of
+any age, and the 2026-12-14 Amendment's "replays from BE's S3 archive" reads
+"replays from BE's files or the lake". The lake is SDF's (AWS Open Data): how
+long it keeps files is not ours to decide.
 
 ## References
 

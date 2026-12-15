@@ -3,10 +3,12 @@
 
 use std::future::Future;
 
+pub mod fallback;
 pub mod local_disk;
 #[cfg(feature = "lambda")]
 pub mod s3;
 
+pub use fallback::FallbackFetcher;
 pub use local_disk::LocalDiskFetcher;
 #[cfg(feature = "lambda")]
 pub use s3::S3Fetcher;

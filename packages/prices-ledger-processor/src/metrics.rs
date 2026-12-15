@@ -84,6 +84,11 @@ pub const SAC_CANDIDATES_UNAVAILABLE: &str = "SacCandidatesUnavailable";
 /// usable `decimals()`. Emitted ONLY when non-zero, like
 /// [`UNREGISTERED_POOL_EVENTS`].
 pub const TRADES_MISSING_DECIMALS: &str = "TradesMissingDecimals";
+/// Ledger files a reconcile run read from SDF's public data lake because BE's
+/// bucket had none (task 0366). Emitted ONLY when non-zero. Near the chain tip
+/// an occasional 1 is normal (SDF's file landed before ours); a steady stream
+/// means BE's bucket is not getting files, or a restored `prices` is refilling.
+pub const LAKE_FALLBACK_READS: &str = "LakeFallbackReads";
 
 /// `PutMetricData` accepts at most 150 entries in a datum's `Values` array, so
 /// a run with more INSERTs than that spills into further datums of the same
@@ -219,6 +224,19 @@ pub fn trades_missing_decimals_metrics(total: u64) -> Vec<Metric> {
     }]
 }
 
+/// The lake-fallback datapoint for one run (task 0366), or nothing when every
+/// file came from BE's bucket.
+pub fn lake_fallback_read_metrics(total: u64) -> Vec<Metric> {
+    if total == 0 {
+        return Vec::new();
+    }
+    vec![Metric {
+        name: LAKE_FALLBACK_READS,
+        unit: Unit::Count,
+        values: vec![total as f64],
+    }]
+}
+
 /// The missing-candidates datapoint for one run (task 0242), or nothing when
 /// the cold start read BE's `is_sac` set.
 pub fn sac_candidates_unavailable_metrics(unavailable: bool) -> Vec<Metric> {
@@ -312,6 +330,16 @@ mod tests {
         assert_eq!(m.len(), 1);
         assert_eq!(m[0].name, TRADES_MISSING_DECIMALS);
         assert_eq!(m[0].values, vec![3.0]);
+    }
+
+    /// Task 0366: same absent-while-healthy contract.
+    #[test]
+    fn lake_fallback_reads_publish_only_when_the_lake_served_files() {
+        assert!(lake_fallback_read_metrics(0).is_empty());
+        let m = lake_fallback_read_metrics(2);
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].name, LAKE_FALLBACK_READS);
+        assert_eq!(m[0].values, vec![2.0]);
     }
 
     #[test]

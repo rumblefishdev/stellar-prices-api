@@ -4,14 +4,23 @@
 //! their derived key. A `NoSuchKey` is mapped to `Ok(None)` (a gap → the
 //! reconcile loop stops cleanly), every other S3 error to `Err`. Bucket name
 //! arrives via env var (CDK injects it from `/platform/{env}/…` SSM at deploy).
+//!
+//! [`S3Fetcher::public_lake`] reads the same keys from SDF's public data lake
+//! (task 0366), the fallback behind BE's bucket.
 
 use aws_sdk_s3::Client;
 
 use super::{FetchError, ObjectFetcher};
 
+/// SDF's public data lake: Galexie keys identical to BE's bucket, under a prefix.
+pub const PUBLIC_LAKE_BUCKET: &str = "aws-public-blockchain";
+pub const PUBLIC_LAKE_PREFIX: &str = "v1.1/stellar/ledgers/pubnet/";
+pub const PUBLIC_LAKE_REGION: &str = "us-east-2";
+
 pub struct S3Fetcher {
     client: Client,
     bucket: String,
+    prefix: String,
 }
 
 impl S3Fetcher {
@@ -19,6 +28,33 @@ impl S3Fetcher {
         Self {
             client,
             bucket: bucket.into(),
+            prefix: String::new(),
+        }
+    }
+
+    /// The public lake: anonymous reads in its own region. Asked at every gap,
+    /// the chain tip included, so its calls are bounded the way the CloudWatch
+    /// publish is: a slow lake costs a run at most ~6 s, never the 60 s limit.
+    pub async fn public_lake() -> Self {
+        use aws_config::{retry::RetryConfig, timeout::TimeoutConfig};
+        use std::time::Duration;
+        let cfg = aws_config::defaults(aws_config::BehaviorVersion::latest())
+            .region(aws_config::Region::new(PUBLIC_LAKE_REGION))
+            .no_credentials()
+            .timeout_config(
+                TimeoutConfig::builder()
+                    .connect_timeout(Duration::from_secs(1))
+                    .operation_attempt_timeout(Duration::from_secs(3))
+                    .operation_timeout(Duration::from_secs(6))
+                    .build(),
+            )
+            .retry_config(RetryConfig::standard().with_max_attempts(2))
+            .load()
+            .await;
+        Self {
+            client: Client::new(&cfg),
+            bucket: PUBLIC_LAKE_BUCKET.into(),
+            prefix: PUBLIC_LAKE_PREFIX.into(),
         }
     }
 
@@ -37,7 +73,7 @@ impl ObjectFetcher for S3Fetcher {
             .client
             .get_object()
             .bucket(&self.bucket)
-            .key(key)
+            .key(format!("{}{key}", self.prefix))
             .send()
             .await
         {
