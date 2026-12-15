@@ -139,7 +139,8 @@ flowchart LR
 ```
 
 Live writes come from the **Prices Ledger Processor** Lambda (SNS-driven via the
-`stellar-ledger-data/` bucket fan-out topic, ~one ledger every 5–6 s). Background
+`stellar-ledger-data/` bucket fan-out topic, ~one ledger every 5–6 s; a file the
+bucket lacks is read from SDF's public data lake, task 0366). Background
 workers re-aggregate (Current Price Updater for VWAP), denormalize, and clean up.
 **Rollups happen inside ClickHouse** via the MV chain on `price_ohlcv_1m` — the
 OHLCV Rollup Lambda from the prior design is eliminated (ADR 0007 §3.4). The
