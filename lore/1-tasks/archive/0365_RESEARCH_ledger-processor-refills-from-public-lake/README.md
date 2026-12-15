@@ -30,7 +30,8 @@ history:
     who: stkrolikiewicz
     note: >
       Verdict recorded here and in 0364; explorer 0685 decision 2 now reads
-      35 days until 0366 ships, then a few days. Harness kept as an ignored
+      35 days until 0366 ships, then none (the bucket goes in its stage 2).
+      Harness kept as an ignored
       test (tests/lake_equivalence.rs).
 ---
 
@@ -43,7 +44,7 @@ After a restore of `prices`, the ledger processor catches up from
 keep files as long as our oldest weekly archive is old: 35 days (0359). The
 public lake (`aws-public-blockchain`, `v1.1/stellar/ledgers/pubnet/`) has the
 same keys and config, but other bytes. If the processor emits the same rows from
-lake files, a lake fallback lets the bucket keep only days.
+lake files, a lake fallback means we need not keep files at all.
 
 ## Context
 

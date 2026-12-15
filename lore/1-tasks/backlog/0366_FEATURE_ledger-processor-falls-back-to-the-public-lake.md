@@ -22,9 +22,9 @@ history:
 A ledger missing from the explorer's bucket is today a gap the processor waits
 on. Read it from the public lake instead (`aws-public-blockchain`, `us-east-2`,
 prefix `v1.1/stellar/ledgers/pubnet/`, same keys). Then a restored `prices`
-refills from any point, the bucket can keep files for days (explorer 0685
-decision 2), and losing ch-prod-01 with its files (0685 stage 2) does not stop
-the refill.
+refills from any point, we need not keep any files, so the explorer's S3
+bucket can go (explorer 0685 stage 2), and losing ch-prod-01 with its files
+does not stop the refill.
 
 ## Context
 
