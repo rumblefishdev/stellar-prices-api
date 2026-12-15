@@ -32,8 +32,8 @@ missing file is a gap it waits on. 35 days covers the oldest of the 4 weekly
 
 Once 0366 ships (a missing file is read from the public lake, which gave the
 processor the same rows in 0365), replay is not bounded by the bucket: the
-docs then say replay reads the lake, and the bucket may keep a few days only
-(explorer 0685 decision 2 says so). Write whichever holds when this runs.
+docs then say replay reads the lake, and the bucket may go altogether
+(explorer 0685 stage 2 removes it). Write whichever holds when this runs.
 
 ## Implementation
 
