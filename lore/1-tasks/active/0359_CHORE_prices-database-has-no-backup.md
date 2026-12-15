@@ -43,6 +43,22 @@ history:
       equal; oracle_prices 967,652 rows, equal but for 2 Reflector readings of
       04:30:00 that production re-wrote after the backup (same price, raw_data
       {"asset":…} → {"symbol":…}).
+  - date: 2026-12-14
+    status: active
+    who: stkrolikiewicz
+    note: >
+      Step 4 docs: ADR 0007 amended (weekly, up to 7 days; B7 resolved), the
+      database-schema and general overviews corrected. Explorer's
+      docs/backups.md already had prices (explorer 0686). Left: 0685 decision 2.
+  - date: 2026-12-14
+    status: active
+    who: stkrolikiewicz
+    note: >
+      Answered explorer 0685 decision 2: a lifecycle on the ledger bucket at 35
+      days, not the proposed 30. The ledger processor reads only that bucket, so
+      a restored prices refills only from kept files, and one missed Sunday run
+      makes the oldest of the 4 weekly archives ~35 days old. Spawned 0364 for
+      the docs once the lifecycle ships.
 ---
 
 # The prices database has no backup
@@ -158,5 +174,7 @@ Size per table in `prices`, and `borg info` plus free space on the Storage Box.
       `prices-20261209T141116Z`)
 - [x] `usd_rate` and `oracle_prices` restored from it, row counts checked
       (2026-12-14, from `prices-20261213T043143Z`; history has the numbers)
-- [ ] No doc here claims a daily backup; the real schedule and scope are stated
-- [ ] Our answer to explorer 0685 decision 2 is given with this in mind
+- [x] No doc here claims a daily backup; the real schedule and scope are stated
+      (ADR 0007 amended; both overviews corrected)
+- [x] Our answer to explorer 0685 decision 2 is given with this in mind
+      (35 days, recorded in 0685 on 2026-12-14)
