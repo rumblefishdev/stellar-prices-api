@@ -48,10 +48,10 @@ equal. `sdex-backfill` already reads the lake.
 
 - [x] A ledger deleted from our bucket is read from the lake (test).
 - [x] Lake reads are counted in a metric.
-- [ ] ADR 0007 and the overviews say the refill does not depend on the
-      explorer's retention. The processor rows in both overviews say so; the
-      replay claims (ADR 0007, backup bullet, risk rows) are the lines #455
-      rewrites, so they wait for its merge and then close 0364 here.
+- [x] ADR 0007 and the overviews say the refill does not depend on the
+      explorer's retention: the processor rows in both overviews, ADR 0007
+      § Amendment (2026-12-15), the backup bullet and both risk rows (0364
+      closed here, after #455 merged).
 
 ## Implementation Notes
 
