@@ -2,7 +2,7 @@
 id: "0365"
 title: "RESEARCH: can the ledger processor refill from the public data lake?"
 type: RESEARCH
-status: done
+status: completed
 assignee: stkrolikiewicz
 related_adr: ["0007"]
 related_tasks: ["0359", "0364", "0366"]
@@ -26,7 +26,7 @@ history:
       difference, row order, is the process. notes/R-lake-equivalence.md.
       Spawned 0366 for the fallback itself.
   - date: 2026-12-15
-    status: done
+    status: completed
     who: stkrolikiewicz
     note: >
       Verdict recorded here and in 0364; explorer 0685 decision 2 now reads
