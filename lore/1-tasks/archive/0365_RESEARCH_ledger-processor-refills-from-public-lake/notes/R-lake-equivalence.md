@@ -7,7 +7,7 @@ history:
   - date: 2026-12-14
     status: mature
     who: stkrolikiewicz
-    note: 'Measured 2026-12-14 with tests/lake_equivalence.rs'
+    note: 'Measured 2026-12-14 with tests/lake_equivalence_it.rs'
 ---
 
 # Lake files vs bucket files: processor output
@@ -18,7 +18,7 @@ explorer's bucket: 2,282,272 rows, none only on one side.
 
 ## How
 
-`tests/lake_equivalence.rs`: one `Reconciler` per source over the same range,
+`tests/lake_equivalence_it.rs`: one `Reconciler` per source over the same range,
 `run_terminal`, an empty asset registry, the pool registry from production
 (`prices.pool_registry FINAL`, 1,012 pools, as the Lambda loads it at a cold
 start), the default decimals resolver (public RPC). A sink records every row

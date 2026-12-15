@@ -6,7 +6,7 @@
 //! ```bash
 //! LAKE_EQ_A=<our files> LAKE_EQ_B=<lake files> LAKE_EQ_FROM=<first ledger> \
 //! LAKE_EQ_COUNT=<ledgers> [LAKE_EQ_OUT=<dir>] cargo test -p prices-ledger-processor \
-//!     --test lake_equivalence -- --ignored --nocapture
+//!     --test lake_equivalence_it -- --ignored --nocapture
 //! ```
 //!
 //! Each directory holds Galexie keys as derived by `galexie_key` (the lake's
@@ -128,7 +128,7 @@ fn missing(a: &[String], b: &[String]) -> Vec<String> {
 }
 
 #[tokio::test]
-#[ignore = "needs ledger files on disk; see the module docs"]
+#[ignore = "requires public network — decimals over Soroban RPC, plus local copies of both ledger sources (LAKE_EQ_*, module docs); never gates a PR"]
 async fn lake_files_emit_the_same_rows() {
     let from: u64 = env("LAKE_EQ_FROM").parse().unwrap();
     let count: usize = env("LAKE_EQ_COUNT").parse().unwrap();

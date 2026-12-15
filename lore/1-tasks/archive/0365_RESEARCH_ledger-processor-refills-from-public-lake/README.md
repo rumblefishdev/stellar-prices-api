@@ -32,7 +32,7 @@ history:
       Verdict recorded here and in 0364; explorer 0685 decision 2 now reads
       35 days until 0366 ships, then none (the bucket goes in its stage 2).
       Harness kept as an ignored
-      test (tests/lake_equivalence.rs).
+      test (tests/lake_equivalence_it.rs).
 ---
 
 # Can the ledger processor refill from the public data lake?
@@ -60,7 +60,7 @@ lake files, a lake fallback means we need not keep files at all.
 
 ### Step 1: A/B harness
 
-`tests/lake_equivalence.rs` (ignored): the same `Reconciler`, empty registries,
+`tests/lake_equivalence_it.rs` (ignored): the same `Reconciler`, empty registries,
 over one range twice (our files, lake files), with a sink that records every
 row; compare the two recordings.
 
@@ -93,7 +93,7 @@ refill.
 
 ## Implementation Notes
 
-- `packages/prices-ledger-processor/tests/lake_equivalence.rs` (`#[ignore]`,
+- `packages/prices-ledger-processor/tests/lake_equivalence_it.rs` (`#[ignore]`,
   env `LAKE_EQ_*`): two `Reconciler::run_terminal` runs over local copies of
   the two sources, a recording `CandleSink`, multiset comparison.
 - Files: our bucket by `aws s3 sync`, the lake by `curl` from `us-east-2`;
