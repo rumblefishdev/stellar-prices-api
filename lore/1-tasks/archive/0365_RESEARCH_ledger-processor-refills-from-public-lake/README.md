@@ -14,9 +14,9 @@ history:
     status: active
     who: stkrolikiewicz
     note: >
-      Created to test whether the explorer's ledger bucket could keep files
-      for days, not 35 days: our answer to explorer 0685 decision 2 (0359)
-      rests on the processor reading only that bucket.
+      Created to test whether prices could stop depending on the explorer's
+      ledger bucket, which explorer 0685 stage 2 removes: our answer to its
+      decision 2 (0359) rests on the processor reading only that bucket.
   - date: 2026-12-14
     status: active
     who: stkrolikiewicz
@@ -73,7 +73,7 @@ Record size, how drawn, and what the sample cannot show.
 ### Step 3: Verdict
 
 Equal → a lake fallback in `S3Fetcher` (prefix + bucket) is worth building, and
-0685 decision 2 could go below 35 days. Not equal → say what differs and why.
+prices needs no kept files (0685 decision 2). Not equal → say what differs and why.
 
 ## Verdict (2026-12-14)
 
