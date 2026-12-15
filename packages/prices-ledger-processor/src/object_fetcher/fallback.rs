@@ -8,28 +8,56 @@
 //! have finished. The two sources are asked in turn for every gap, the chain
 //! tip included: there the lake normally has no file yet either, and the run
 //! stops exactly as it did before.
+//!
+//! A run commits its cursor only at its end, so one that outlives the Lambda
+//! timeout commits nothing, and the next starts from the same place. A slow
+//! lake must therefore end a run early, not stretch it: once a run has spent
+//! its budget on the second source, every further miss is a gap. The run then
+//! stops and commits what it read, and the next doorbell carries on.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use tracing::warn;
 
 use super::{FetchError, ObjectFetcher};
 
+/// What the second source did in the current run. The handler calls
+/// [`LakeRun::start`] before each run and reads [`LakeRun::reads`] after it.
+#[derive(Default)]
+pub struct LakeRun {
+    reads: AtomicU64,
+    spent_ms: AtomicU64,
+}
+
+impl LakeRun {
+    pub fn start(&self) {
+        self.reads.store(0, Ordering::Relaxed);
+        self.spent_ms.store(0, Ordering::Relaxed);
+    }
+
+    /// Objects the second source served in this run (`LakeFallbackReads`).
+    pub fn reads(&self) -> u64 {
+        self.reads.load(Ordering::Relaxed)
+    }
+}
+
 pub struct FallbackFetcher<P, S> {
     primary: P,
     secondary: S,
-    hits: Arc<AtomicU64>,
+    run: Arc<LakeRun>,
+    budget: Duration,
 }
 
 impl<P, S> FallbackFetcher<P, S> {
-    /// `hits` counts the objects `secondary` served; the caller reads and
-    /// resets it once per run (the `LakeFallbackReads` metric).
-    pub fn new(primary: P, secondary: S, hits: Arc<AtomicU64>) -> Self {
+    /// `budget` is the time one run may spend waiting on `secondary`.
+    pub fn new(primary: P, secondary: S, run: Arc<LakeRun>, budget: Duration) -> Self {
         Self {
             primary,
             secondary,
-            hits,
+            run,
+            budget,
         }
     }
 }
@@ -43,9 +71,17 @@ where
         if let Some(bytes) = self.primary.fetch(key).await? {
             return Ok(Some(bytes));
         }
-        match self.secondary.fetch(key).await {
+        if self.run.spent_ms.load(Ordering::Relaxed) >= self.budget.as_millis() as u64 {
+            warn!(key, "fallback budget spent for this run; treated as a gap");
+            return Ok(None);
+        }
+        let started = Instant::now();
+        let result = self.secondary.fetch(key).await;
+        let spent = started.elapsed().as_millis() as u64;
+        self.run.spent_ms.fetch_add(spent, Ordering::Relaxed);
+        match result {
             Ok(Some(bytes)) => {
-                self.hits.fetch_add(1, Ordering::Relaxed);
+                self.run.reads.fetch_add(1, Ordering::Relaxed);
                 Ok(Some(bytes))
             }
             Ok(None) => Ok(None),
@@ -78,7 +114,8 @@ mod tests {
         FallbackFetcher::new(
             LocalDiskFetcher::new(ours.path()),
             LocalDiskFetcher::new(lake.path()),
-            Arc::new(AtomicU64::new(0)),
+            Arc::new(LakeRun::default()),
+            Duration::from_secs(60),
         )
     }
 
@@ -87,7 +124,7 @@ mod tests {
         let (ours, lake) = (dir_with(&[]), dir_with(&[("k", b"lake")]));
         let f = fetcher(&ours, &lake);
         assert_eq!(f.fetch("k").await.unwrap(), Some(b"lake".to_vec()));
-        assert_eq!(f.hits.load(Ordering::Relaxed), 1);
+        assert_eq!(f.run.reads(), 1);
     }
 
     #[tokio::test]
@@ -95,7 +132,7 @@ mod tests {
         let (ours, lake) = (dir_with(&[("k", b"ours")]), dir_with(&[("k", b"lake")]));
         let f = fetcher(&ours, &lake);
         assert_eq!(f.fetch("k").await.unwrap(), Some(b"ours".to_vec()));
-        assert_eq!(f.hits.load(Ordering::Relaxed), 0);
+        assert_eq!(f.run.reads(), 0);
     }
 
     #[tokio::test]
@@ -118,5 +155,21 @@ mod tests {
         std::fs::create_dir(ours.path().join("k")).unwrap();
         let f = fetcher(&ours, &dir_with(&[("k", b"lake")]));
         assert!(f.fetch("k").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_spent_budget_makes_a_miss_a_gap_until_the_next_run() {
+        let (ours, lake) = (dir_with(&[]), dir_with(&[("k", b"lake")]));
+        let mut f = fetcher(&ours, &lake);
+        f.budget = Duration::ZERO;
+        assert_eq!(f.fetch("k").await.unwrap(), None);
+        assert_eq!(f.run.reads(), 0);
+
+        f.budget = Duration::from_millis(1);
+        f.run.spent_ms.store(5, Ordering::Relaxed); // a slow read earlier in the run
+        assert_eq!(f.fetch("k").await.unwrap(), None);
+        f.run.start();
+        assert_eq!(f.fetch("k").await.unwrap(), Some(b"lake".to_vec()));
+        assert_eq!(f.run.reads(), 1);
     }
 }
