@@ -2,10 +2,10 @@
 id: "0365"
 title: "RESEARCH: can the ledger processor refill from the public data lake?"
 type: RESEARCH
-status: active
+status: done
 assignee: stkrolikiewicz
 related_adr: ["0007"]
-related_tasks: ["0359", "0364"]
+related_tasks: ["0359", "0364", "0366"]
 tags: ["ledger-processor", "galexie", "s3", "backup", "retention"]
 links:
   - https://github.com/rumblefishdev/soroban-block-explorer/tree/develop/lore/1-tasks/backlog/0685_RESEARCH_mainnet-ingestion-off-aws
@@ -25,6 +25,13 @@ history:
       2,282,272 rows, equal from both sources; an A/A control shows the only
       difference, row order, is the process. notes/R-lake-equivalence.md.
       Spawned 0366 for the fallback itself.
+  - date: 2026-12-15
+    status: done
+    who: stkrolikiewicz
+    note: >
+      Verdict recorded here and in 0364; explorer 0685 decision 2 now reads
+      35 days until 0366 ships, then a few days. Harness kept as an ignored
+      test (tests/lake_equivalence.rs).
 ---
 
 # Can the ledger processor refill from the public data lake?
@@ -79,4 +86,37 @@ refill.
 ## Acceptance Criteria
 
 - [x] Every window compared; result and its limits in `notes/`.
-- [ ] Verdict recorded here, and in 0359/0364 if it changes our answer.
+- [x] Verdict recorded here, and in 0359/0364 if it changes our answer
+      (0364 notes that 0366 lifts the 35-day bound; 0359's answer holds until
+      0366 ships, and explorer 0685 says so).
+
+## Implementation Notes
+
+- `packages/prices-ledger-processor/tests/lake_equivalence.rs` (`#[ignore]`,
+  env `LAKE_EQ_*`): two `Reconciler::run_terminal` runs over local copies of
+  the two sources, a recording `CandleSink`, multiset comparison.
+- Files: our bucket by `aws s3 sync`, the lake by `curl` from `us-east-2`;
+  every file checked with `zstd -t`. ~4 min per 10,000-ledger window.
+
+## Issues Encountered
+
+- **Weak AMM coverage with empty registries:** the first run of the oldest
+  window had 44 AMM candles of 216,754. Fix: `LAKE_EQ_POOLS`, a TSV of
+  `prices.pool_registry FINAL` loaded like the Lambda's cold start (1,012 pools).
+- **Truncated downloads:** a restarted `curl` run left 48 lake files cut short,
+  3 more failed outright; `zstd -t` found them, they were fetched again.
+- **Row order differs between runs:** per-venue batches and new assets follow
+  `HashMap` order; an A/A run of our files shows the same, so rows are
+  compared as multisets.
+
+## Design Decisions
+
+### Emerged
+
+1. **Pool registry from production, not empty:** without it the comparison
+   says nothing about AMM venues; with it, both runs start from the same state.
+2. **Harness stays as an ignored test:** 0366 can rerun it on any window.
+
+## Future Work
+
+- The fallback itself: 0366.
