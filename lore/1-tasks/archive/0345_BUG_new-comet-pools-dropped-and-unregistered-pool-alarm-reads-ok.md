@@ -2,10 +2,10 @@
 id: "0345"
 title: "Two Comet pools missing from the registry dropped trades on 2026-11-10; three launchpads read as Aquarius pools; unregistered-pool flaps per trade; thirteen unclassified swap emitters"
 type: BUG
-status: active
+status: completed
 assignee: okarcz
 related_adr: []
-related_tasks: ["0334", "0337", "0338", "0300", "0291", "0100", "0323", "0242", "0080", "0353", "0360"]
+related_tasks: ["0334", "0337", "0338", "0300", "0291", "0100", "0323", "0242", "0080", "0353", "0360", "0361"]
 tags: [layer-ingest, layer-infra, aquarius, priority-high, effort-medium, observability, alarms, pool-registry, comet]
 links:
   - "../../../packages/prices-ingest-core/src/static_pools.rs"
@@ -106,6 +106,16 @@ history:
       approved #446 before the merge. Left open: the 8 pools behind CDJJA3CJ
       (only CDBZ5OVS confirmed registered) and the alarm criterion, both for
       step 8 after 14:00 UTC.
+  - date: 2026-12-10
+    status: completed
+    who: okarcz
+    note: >
+      Step 8 done: unregistered-pool went OK 2026-12-10 15:53:37 UTC, no
+      UnregisteredPoolEvents since 12-09 13:52 UTC. The operator accepted that
+      as the evidence for the 8 pools behind CDJJA3CJ. All eight criteria met:
+      launchpad matcher and allow-list, Comet in STATIC_POOLS and registered,
+      14 trades repriced, alarm reshaped (PR #446, release #451). Part C went to
+      0353; newer emitters to 0360. Spawned 0361 (negative close_usd).
 ---
 
 # Comet pools missing from the registry, launchpads read as pools, and unregistered-pool has the wrong shape
@@ -606,15 +616,19 @@ not `read -rs` in tmux; every command was a short, rerunnable SSH call.
   12-04 to 12-07 were already aligned by the reconcile MVs. Every other venue
   also agrees across the three tiers on all six days. The comet 1m rows at
   `close_usd = 0` (1-2 on some days) predate the run.
-- **8.** Open: `ledger-processor-unregistered-pool` should be OK after about
-  2026-12-10 14:00 UTC.
+- **8.** Done 2026-12-10. `UnregisteredPoolEvents` (Environment=production):
+  last datapoint 2026-12-09 13:52 UTC (the old code, replaced 13:53:44), none
+  since, also after release #454 (12-10 12:10 UTC). The alarm went ALARM -> OK
+  at **2026-12-10 15:53:37 UTC**, "no datapoints were received for 24 periods",
+  about 2 h after the 24 h window emptied (CloudWatch evaluation lag, not a
+  stuck alarm); the OK went to `prices-production-ops-alarms`.
 
 ## Acceptance Criteria
 
 - [x] `unregistered_pool_venue` counts a `trade` as Aquarius only with an
       address in topic[3], and a test pins that a 3-topic launchpad `trade` counts
       nothing. (PR #446, `prices-ingest-core/src/soroban.rs`; released in #451.)
-- [ ] The three launchpads, and `CDEXKHTL` once checked on chain, are in
+- [x] The three launchpads, and `CDEXKHTL` once checked on chain, are in
       `allowlist.toml` with a reason each, and none is in `prices.pool_registry`. The 8 pools behind `CDJJA3CJ` are checked to be
       registered.
       2026-12-10: the four are in `allowlist.toml` on master (PR #446, test
@@ -622,8 +636,10 @@ not `read -rs` in tmux; every command was a short, rerunnable SSH call.
       the sampled `CDBZ5OVS…` is confirmed in `pool_registry` (as `aquarius`,
       `wasm_hash` empty like every Aquarius row, so the pools' wasm `155a17b9`
       cannot be counted there; the launchpad's instance storage does not list
-      them). Open: confirm the rest, or accept step 8 (no `UnregisteredPoolEvents`
-      since the deploy) as evidence for every one that traded.
+      them). Accepted by the operator 2026-12-10 on step 8's evidence: no
+      `UnregisteredPoolEvents` since the deploy and the alarm OK, so every pool
+      that traded is registered; an idle unregistered one would page on its
+      first trade.
 - [x] Both Comet pools are in `STATIC_POOLS`. (PR #446,
       `prices-ingest-core/src/static_pools.rs`; registered on prod 2026-12-09.)
 - [x] The dropped minutes of both Comet pools are repriced, with the count
@@ -631,8 +647,10 @@ not `read -rs` in tmux; every command was a short, rerunnable SSH call.
       (2026-12-09: 7 minutes, 14 trades, no orphan id; see "Results".)
 - [x] Decision on wasm-hash auto-registration recorded here: no, Comet pools
       stay manual (Findings, 2026-12-07).
-- [ ] `ledger-processor-unregistered-pool` stays ALARM for 24 h after the last
+- [x] `ledger-processor-unregistered-pool` stays ALARM for 24 h after the last
       drop. Its description names the Comet fix. A synth test pins the shape.
+      (Live: last drop 12-09 13:52 UTC, OK 12-10 15:53 UTC; description names
+      STATIC_POOLS for Comet; `tools/scripts/unregistered-pool-alarm.test.mjs`.)
 - [x] Each of the 13 emitters of the 2026-11-16 sweep is classified, allowlisted
       with a reason, or has its own task, and the sweep's next run lists none of
       them. (Moved to [[0353]], against a fresh sweep. The 12-09 19:35 UTC probe

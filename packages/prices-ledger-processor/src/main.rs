@@ -9,18 +9,20 @@
 //! keeps runs serial, which is the ordering guarantee.
 //!
 //! Transport here is production: S3 object fetch + ClickHouse over mTLS (task
-//! 0052). The cursor is durable in `prices.ingest_cursor` (task 0064), sharing
+//! 0052). A file BE's bucket lacks is read from SDF's public data lake (task
+//! 0366). The cursor is durable in `prices.ingest_cursor` (task 0064), sharing
 //! the sink's mTLS client, so it survives execution-environment recycles instead
 //! of rewinding to the `INITIAL_CURSOR` seed on every cold start.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use aws_lambda_events::sqs::{BatchItemFailure, SqsBatchResponse, SqsEvent};
 use lambda_runtime::{Error, LambdaEvent, run, service_fn};
 use prices_ledger_processor::{
     cursor::{ClickHouseCursor, Cursor, CursorError},
     metrics,
-    object_fetcher::S3Fetcher,
+    object_fetcher::{FallbackFetcher, S3Fetcher},
     reconcile::Reconciler,
     sink::ClickHouseSink,
 };
@@ -36,7 +38,7 @@ const DEFAULT_MAX_ITERATIONS: usize = 16;
 /// Logical consumer key for this processor's row in `prices.ingest_cursor`.
 const CURSOR_ID: &str = "ledger-processor";
 
-type R = Reconciler<S3Fetcher, ClickHouseCursor, ClickHouseSink>;
+type R = Reconciler<FallbackFetcher<S3Fetcher, S3Fetcher>, ClickHouseCursor, ClickHouseSink>;
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
@@ -60,12 +62,20 @@ async fn main() -> Result<(), Error> {
     // reserved concurrency 1, so cold-start latency is ingestion lag. Joined
     // with the mTLS sink init — the two are independent (config load vs.
     // Secrets-extension fetch + mTLS handshake) — so they overlap.
-    let (aws_cfg, sink) = tokio::join!(
+    let (aws_cfg, sink, lake) = tokio::join!(
         aws_config::defaults(aws_config::BehaviorVersion::latest()).load(),
-        ClickHouseSink::from_lambda_env()
+        ClickHouseSink::from_lambda_env(),
+        S3Fetcher::public_lake()
     );
     let sink = sink?;
-    let fetcher = S3Fetcher::new(aws_sdk_s3::Client::new(&aws_cfg), &bucket);
+    // Task 0366: a file BE's bucket lacks is read from SDF's public data lake,
+    // so a restored `prices` refills from any point. Read and reset per run.
+    let lake_reads = Arc::new(AtomicU64::new(0));
+    let fetcher = FallbackFetcher::new(
+        S3Fetcher::new(aws_sdk_s3::Client::new(&aws_cfg), &bucket),
+        lake,
+        lake_reads.clone(),
+    );
 
     // Four independent ClickHouse reads on the cold path — the durable cursor
     // (task 0064), the two registries and BE's SAC set — joined so they overlap
@@ -191,6 +201,7 @@ async fn main() -> Result<(), Error> {
         let r = reconciler.clone();
         let cw = cw.clone();
         let env_name = env_name.clone();
+        let lake_reads = lake_reads.clone();
         async move {
             handler(
                 event,
@@ -198,6 +209,7 @@ async fn main() -> Result<(), Error> {
                 max_iterations,
                 cw,
                 env_name,
+                lake_reads,
                 sac_candidates_loaded,
             )
             .await
@@ -212,6 +224,7 @@ async fn handler(
     max_iterations: usize,
     cw: Arc<aws_sdk_cloudwatch::Client>,
     env_name: Arc<String>,
+    lake_reads: Arc<AtomicU64>,
     sac_candidates_loaded: bool,
 ) -> Result<SqsBatchResponse, Error> {
     let (payload, _ctx) = event.into_parts();
@@ -263,6 +276,10 @@ async fn handler(
                 // resolve. Silent otherwise: the run succeeds without them.
                 m.extend(metrics::trades_missing_decimals_metrics(
                     stats.trades_missing_decimals,
+                ));
+                // Task 0366 — files this run read from the public lake.
+                m.extend(metrics::lake_fallback_read_metrics(
+                    lake_reads.swap(0, Ordering::Relaxed),
                 ));
                 if let Err(e) = metrics::publish(&cw, &env_name, &m).await {
                     warn!(error = %e, "cloudwatch metric publish failed (non-fatal)");

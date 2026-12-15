@@ -2,7 +2,7 @@
 id: "0359"
 title: "The prices database has no backup: the weekly Borg job covers only the explorer's database"
 type: CHORE
-status: active
+status: completed
 assignee: stkrolikiewicz
 related_adr: ["0007"]
 related_tasks: ["0105", "0167", "0177", "0286"]
@@ -32,6 +32,41 @@ history:
       run by hand (14:36–15:53 CET). Archive prices-20261209T141116Z: 115.4 GB,
       88.9 GB stored, 42 min; the 47 leftover tables skipped, ch-* count
       unchanged. First scheduled run: Sunday 2026-12-13 03:30 UTC.
+  - date: 2026-12-14
+    status: active
+    who: stkrolikiewicz
+    note: >
+      Restore drill from the first scheduled archive, prices-20261213T043143Z,
+      into a throwaway ClickHouse 26.3 on the box (no network, own data dir):
+      every part attached (usd_rate 179, oracle_prices 20). Against production
+      up to the archive's last row, FINAL: usd_rate 301,040 rows, content hash
+      equal; oracle_prices 967,652 rows, equal but for 2 Reflector readings of
+      04:30:00 that production re-wrote after the backup (same price, raw_data
+      {"asset":…} → {"symbol":…}).
+  - date: 2026-12-14
+    status: active
+    who: stkrolikiewicz
+    note: >
+      Step 4 docs: ADR 0007 amended (weekly, up to 7 days; B7 resolved), the
+      database-schema and general overviews corrected. Explorer's
+      docs/backups.md already had prices (explorer 0686). Left: 0685 decision 2.
+  - date: 2026-12-14
+    status: active
+    who: stkrolikiewicz
+    note: >
+      Answered explorer 0685 decision 2: a lifecycle on the ledger bucket at 35
+      days, not the proposed 30. The ledger processor reads only that bucket, so
+      a restored prices refills only from kept files, and one missed Sunday run
+      makes the oldest of the 4 weekly archives ~35 days old. Spawned 0364 for
+      the docs once the lifecycle ships.
+  - date: 2026-12-15
+    status: completed
+    who: stkrolikiewicz
+    note: >
+      All five criteria met; closed after #455 merged (ADR 0007 amendment, both
+      overviews). The 35-day answer to explorer 0685 decision 2 lasts until
+      0366 ships: from then the processor refills from the public lake and
+      needs no kept files (0365, 0366; 0364 closed in 0366's PR).
 ---
 
 # The prices database has no backup
@@ -145,6 +180,9 @@ Size per table in `prices`, and `borg info` plus free space on the Storage Box.
 - [x] A scheduled run has produced an archive that contains the chosen tables
       (a manual run of the deployed job on 2026-12-09, as agreed in explorer #788:
       `prices-20261209T141116Z`)
-- [ ] `usd_rate` and `oracle_prices` restored from it, row counts checked
-- [ ] No doc here claims a daily backup; the real schedule and scope are stated
-- [ ] Our answer to explorer 0685 decision 2 is given with this in mind
+- [x] `usd_rate` and `oracle_prices` restored from it, row counts checked
+      (2026-12-14, from `prices-20261213T043143Z`; history has the numbers)
+- [x] No doc here claims a daily backup; the real schedule and scope are stated
+      (ADR 0007 amended; both overviews corrected)
+- [x] Our answer to explorer 0685 decision 2 is given with this in mind
+      (35 days, recorded in 0685 on 2026-12-14)

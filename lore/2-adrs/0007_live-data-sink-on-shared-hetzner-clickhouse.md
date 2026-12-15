@@ -3,7 +3,7 @@ id: "0007"
 title: "Live data sink on shared Hetzner ClickHouse, not Prices-owned RDS Postgres"
 status: accepted
 deciders: [okarcz]
-related_tasks: ["0044", "0045", "0046", "0047", "0011", "0017", "0038", "0039", "0040"]
+related_tasks: ["0044", "0045", "0046", "0047", "0011", "0017", "0038", "0039", "0040", "0359"]
 related_adrs: ["0001", "0003", "0004", "0005", "0006"]
 tags: [architecture, infrastructure, clickhouse, hetzner, shared-infra, block-explorer, data-sink, live-ingestion]
 links:
@@ -64,6 +64,12 @@ history:
       production cutover, but implementation work tied to that
       cutover (mTLS endpoint, Caddy address, cert issuance) is
       sequenced after BE 0227 lands.
+  - date: 2026-12-14
+    status: accepted
+    who: stkrolikiewicz
+    note: >
+      Amended (task 0359): the backup is weekly, not daily; B7 is resolved as
+      weekly. See § Amendment (2026-12-14).
 ---
 
 # ADR 0007: Live data sink on shared Hetzner ClickHouse, not Prices-owned RDS Postgres
@@ -162,7 +168,8 @@ Engineering follow-ups before implementation can begin:
   Hetzner box). GREEN/YELLOW unblocks the rewrites of
   0011/0038/0039/0040.
 - **Soft follow-up — B7 Borg cadence** (daily vs. weekly). Daily
-  is the recommendation; resolvable in-line with BE.
+  is the recommendation; resolvable in-line with BE. _Resolved as weekly:
+  § Amendment (2026-12-14)._
 - **Soft follow-up — D12 cost-share number.** Brief's ~1-2%
   pro-rata stance (per task 0046's empirical ~0.45 GB/yr
   footprint) is the opening proposal; finalised once BE's
@@ -198,7 +205,8 @@ the short version:
   tenant uses CH's first-class multi-tenant primitives.
 - **No data-loss path.** BE's indefinite S3 retention (BE ADR
   0006) + Lambda async retry + DLQ provides structural durability
-  end-to-end; no intermediate queue needed.
+  end-to-end; no intermediate queue needed. _Amended: the processor reads a
+  file BE no longer holds from the public lake — § Amendment (2026-12-15)._
 
 ---
 
@@ -283,12 +291,15 @@ if BE rejects the separate-database shape in §3.
   MV chain).
 - **Replay story strengthened.** BE's indefinite S3 retention
   means prices-api can replay arbitrary windows by re-firing
-  S3 events.
+  S3 events. _Amended: replay no longer depends on BE keeping its files —
+  § Amendment (2026-12-15)._
 
 ### Negative
 
 - **Recovery RPO is daily Borg, not RDS PITR.** Acceptable for
-  OHLCV but a real demotion from the RDS plan.
+  OHLCV but a real demotion from the RDS plan. _Amended: weekly, up to 7
+  days, and `usd_rate`/`oracle_prices` cannot be replayed — § Amendment
+  (2026-12-14)._
 - **mTLS cert lifecycle added** (~2 hr/year of operator work +
   one NotAfter alarm per env).
 - **Cross-cloud network path.** Lambda → Hetzner is ~80–130 ms
@@ -312,6 +323,34 @@ if BE rejects the separate-database shape in §3.
 | **0040** — API Gateway + read handlers | Moderate rewrite. Read handlers retargeted; endpoint contracts unchanged. |
 
 ---
+
+## Amendment (2026-12-14) — the backup is weekly, not daily
+
+B7 resolved as **weekly**, and B8's daily RPO never held: until 2026-12-09 the
+explorer's Borg job covered only its own `default` database, so `prices` had
+no backup at all (task 0359). Since then the same job, started every Sunday
+03:30 UTC, archives `prices` after `default`, as `prices-<stamp>`: all tables except the
+leftover copies (names with `bak` or `0139`), 4 weekly archives kept. A restore
+of `usd_rate` and `oracle_prices` from the first scheduled archive was tested on
+2026-12-14.
+
+So §Negative's "Recovery RPO is daily Borg" reads **up to 7 days**. OHLCV data
+still replays from BE's S3 archive. `usd_rate` and `oracle_prices` do not: their
+readings since the last archive are lost for good. The procedure is the
+explorer's [`docs/backups.md`](https://github.com/rumblefishdev/soroban-block-explorer/blob/develop/docs/backups.md).
+
+## Amendment (2026-12-15) — replay reads the public lake
+
+BE may stop keeping its ledger files: its task 0685 proposes a 30-day
+lifecycle on the bucket, and no S3 bucket at all once its ingestion moves to
+Hetzner. The processor no longer depends on them (task 0366). It resumes from
+its cursor and reads each file from BE's bucket, or, where the bucket lacks it,
+from the public Stellar data lake (`aws-public-blockchain`,
+`v1.1/stellar/ledgers/pubnet/`, read anonymously), whose files gave the same
+rows over 80,000 ledgers (task 0365). So OHLCV data replays after a restore of
+any age, and the 2026-12-14 Amendment's "replays from BE's S3 archive" reads
+"replays from BE's files or the lake". The lake is SDF's (AWS Open Data): how
+long it keeps files is not ours to decide.
 
 ## References
 
