@@ -6,59 +6,105 @@ spawned_from: notes/S-processor-on-the-box.md
 tags: [ledger-processor, hetzner]
 links:
   - https://github.com/rumblefishdev/soroban-block-explorer/pull/814
+  - https://github.com/rumblefishdev/stellar-prices-api/pull/460
 history:
   - date: 2026-12-17
     status: developing
     who: stkrolikiewicz
-    note: 'Sub-steps 1a-1f as planned on 2026-12-17.'
+    note: 'Sub-steps 1a-1f, with the findings of the review of #460.'
 ---
 
 # Step 1 in full
 
 ## 1a. A `serve` binary in `prices-ledger-processor`
 
-- `reconciler.run` in a loop: at once after a run that stored ledgers, a short
-  wait after one that found nothing.
+- **A feature split first.** `S3Fetcher`, `metrics::publish` and the main
+  binary sit behind `lambda`, which pulls in `lambda_runtime`. The fetcher and
+  the publish move to a feature both binaries use.
+- `reconciler.run()` in a loop, never `run_terminal()` (that one flushes the
+  open minute as PARTIAL; `bin/cli.rs` uses it): at once after a run that
+  stored ledgers, a short wait after one that found nothing.
 - The box store as primary, through an S3 endpoint from the environment;
   ClickHouse over plain HTTP (`ClickHouseSink::plaintext`).
-- The rule for a store that does not answer: an error first, a miss once it
-  has not answered for two minutes (`S-processor-on-the-box.md`). The primary
-  client gets time limits; today only the lake's has them.
+- The two-minute rule and what resets it (`S-processor-on-the-box.md`,
+  agreed 5; the client's limits and the rest are proposed there).
 - From the review of the explorer's `serve` (#814), what a service needs that
   the Lambda got for free:
-  - a time limit on each run and on each metric send (the Lambda's function
-    timeout did both);
+  - a time limit on each run and on each metric send;
   - a growing wait after failures in a row;
   - required configuration, with no local defaults;
   - the process ends if a background task does.
+- **Rows equal the Lambda's.** The two never run at once, so: the service
+  against a scratch database, over a range the Lambda has already written,
+  compared with production by count and hash per table. The explorer did
+  this for #814.
 
 ## 1b. An x86_64 image on GHCR
 
-The box is x86_64, the Lambdas arm64.
+- The box is x86_64, the Lambdas arm64.
+- Built and pushed by our `deploy-production.yml`, behind its approval, so a
+  new version reaches production only through our release.
+- The package is private. The box pulls with a read-only token
+  (`packages:read`).
 
 ## 1c. Credentials on the box
 
-For `cloudwatch:PutMetricData`: the explorer's box role (its 0692) or one of
-ours. To settle with that task.
+Our own IAM user, in our CDK: `cloudwatch:PutMetricData`, limited to the
+`Prices/Ingest` namespace. Its keys go to the box's secrets. Not the
+explorer's box role (its 0692).
 
 ## 1d. The container
 
-In the explorer's Ansible role `ingestion` (its 0694 plans for "indexer and
-processor containers"), with a memory limit inside the box's budget. The
-processor is not yet counted in that budget.
+- In the explorer's Ansible role `ingestion` (its 0694), which pins the
+  image by digest. A new digest is a change in that repository: the release
+  ends there, and our deploy docs say so.
+- A memory limit inside the box's budget. The processor is not yet counted
+  in that budget.
+- **Required:** the container reaches the store. versitygw listens on
+  `127.0.0.1:7070` and on its own Docker network (`versitygw`,
+  172.31.201.16/28), so the container joins that network.
 
 ## 1e. Cutover
 
-In the explorer's step-3 window:
+In the explorer's step-3 window.
+
+Before it:
+
+- Create the rollback's trigger, disabled: an EventBridge schedule that
+  invokes the Lambda every minute. After Galexie leaves the bucket there are
+  no doorbells, so re-enabling the SQS mapping would start nothing.
+- Settle the alarms (below).
+
+Then:
 
 1. Galexie moves to the box store.
 2. Disable the Lambda's SQS event source mapping.
-3. Start the service; it continues from the ClickHouse cursor.
+3. Wait out the function timeout (60 s): disabling the mapping does not stop
+   an invocation in flight. Only then is "never both at once" true.
+4. Start the service; it continues from the ClickHouse cursor.
+5. Check that the cursor reaches the newest file in the store. Between 1 and
+   4 nothing ingests; how long that is, is read off at the cutover.
 
-Never both at once. _Rollback:_ stop the service, re-enable the mapping; the
-Lambda reads the lake (0366), never the box.
+_Rollback:_ stop the service, enable the schedule. The Lambda reads the lake
+(0366), never the box. It works whether Galexie or only our service broke.
+
+### Alarms at the cutover
+
+These read Lambda or SQS metrics, not `Prices/Ingest`:
+
+| Alarm | Reads | At the cutover |
+| --- | --- | --- |
+| `ledger-processor-lag` | AWS/SQS | goes silent |
+| `ledger-processor-errors` | AWS/Lambda | goes silent |
+| `ledger-processor-dlq` and its rungs | AWS/SQS | goes silent |
+| `ledger-processor-no-invocations` | AWS/Lambda | fires |
+
+The service has no liveness alarm of its own. Before 1e, each row gets a
+replacement on a metric the service publishes, or a recorded reason to go.
+Not designed yet.
 
 ## 1f. Retire the Lambda path
 
-After a week without rollback: the function, the `prices-ingest` queue and its
-subscription (with Step 3).
+After a week without rollback, with Step 3b: the function, the
+`prices-ingest` queue and its subscription, the temporary schedule, and the
+alarms of the table above. The explorer's 0696 waits for this.
