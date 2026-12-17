@@ -23,7 +23,9 @@ history:
     note: >
       Decided: the processor moves to the box (ch-prod-01) as a service,
       with Galexie, in the explorer's cutover step 3. Step 1 rewritten; the
-      schedule and box-doorbell options are dropped.
+      schedule and box-doorbell options are dropped. Also decided: the
+      image goes to GHCR, and an unreachable box store is an error first, a
+      miss only after failures in a row.
 ---
 
 # The ledger processor runs without the explorer's bucket
@@ -94,8 +96,9 @@ it lands with 1f, and before the explorer removes its topic (its 0696).
   on each run and on each metric send (the Lambda's timeout did both),
   a growing wait after failures in a row, required configuration with no
   local defaults, and the process ends if a background task does.
-- **1b. An x86_64 image.** The box is x86_64, the Lambdas arm64. Registry
-  (GHCR or ECR) is decided with the explorer's 0693 PR c.
+- **1b. An x86_64 image on GHCR.** The box is x86_64, the Lambdas arm64. The
+  explorer's plan still lists the registry as open for its own image (its
+  0693 PR c).
 - **1c. Credentials on the box** for `cloudwatch:PutMetricData`: the
   explorer's box role (its 0692) or one of ours; to settle with that task.
 - **1d. The container** in the explorer's Ansible role `ingestion` (its 0694
@@ -112,9 +115,15 @@ it lands with 1f, and before the explorer removes its topic (its 0696).
 ### Step 2: A missing primary source is a miss
 
 Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. The Lambda then stays
-usable as the rollback of 1e after the bucket is gone. Whether an unreachable
-box store is a miss too (the service falls back to the lake) or an error (it
-waits for the box) is decided in 1a.
+usable as the rollback of 1e after the bucket is gone.
+
+On the box, a store that does not answer is an error first: the run fails and
+is retried, as the explorer's `serve` does. Only after failures in a row (the
+number is set in 1a) is it a miss, and the lake is asked. A restart of
+versitygw takes seconds (the explorer's 0690 box tests) and must not switch
+the processor to the lake, or `LakeFallbackReads` stops meaning that something
+is wrong. A store that stays down stops Galexie too, so the lake is then the
+only source of new ledgers. How late the lake is has not been measured.
 
 ### Step 3: Our stacks deploy without the explorer's parameters
 
@@ -134,6 +143,8 @@ waits for the box) is decided in 1a.
 - [ ] Killed mid-run, the service resumes from the cursor without a gap.
 - [ ] The alarms that read the processor's metrics see the same series.
 - [ ] With the bucket gone, a run reads from the lake instead of failing (test).
+- [ ] A box store that fails once fails the run; one that keeps failing is
+      read from the lake (test).
 - [ ] ADR 0007 § Amendment (2026-12-15) updated: the bucket is no longer needed.
 - [ ] No synthesized template declares a `/platform/{env}/*` SSM parameter, so
       Compute and EventBridge deploy with none of the explorer's (checked on
