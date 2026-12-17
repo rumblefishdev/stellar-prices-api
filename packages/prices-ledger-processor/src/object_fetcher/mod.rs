@@ -8,7 +8,7 @@ pub mod local_disk;
 #[cfg(feature = "lambda")]
 pub mod s3;
 
-pub use fallback::FallbackFetcher;
+pub use fallback::{FallbackFetcher, LakeRun};
 pub use local_disk::LocalDiskFetcher;
 #[cfg(feature = "lambda")]
 pub use s3::S3Fetcher;

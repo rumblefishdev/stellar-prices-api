@@ -88,7 +88,18 @@ pub const TRADES_MISSING_DECIMALS: &str = "TradesMissingDecimals";
 /// bucket had none (task 0366). Emitted ONLY when non-zero. Near the chain tip
 /// an occasional 1 is normal (SDF's file landed before ours); a steady stream
 /// means BE's bucket is not getting files, or a restored `prices` is refilling.
+/// It counts reads, not ledgers: each run re-reads the minute the previous one
+/// held back (task 0282), so in a refill each run counts again up to a minute
+/// of files the run before it counted.
 pub const LAKE_FALLBACK_READS: &str = "LakeFallbackReads";
+/// Reads from SDF's public lake that failed or were cut (task 0366), published
+/// only for a run whose cursor did not move. Emitted ONLY when non-zero; no
+/// alarm. Behind the tip, a steady stream means a refill is stuck on the lake.
+/// At the tip, where runs hold by design until the minute turns, it means only
+/// that the lake is down: harmless to the candles while BE's bucket has the
+/// files, though a lake that hangs rather than refuses adds up to 6 s to every
+/// run. `RollupLagSeconds` tells the two apart.
+pub const LAKE_GAPS: &str = "LakeGaps";
 
 /// `PutMetricData` accepts at most 150 entries in a datum's `Values` array, so
 /// a run with more INSERTs than that spills into further datums of the same
@@ -237,6 +248,19 @@ pub fn lake_fallback_read_metrics(total: u64) -> Vec<Metric> {
     }]
 }
 
+/// The lake-gap datapoint for one run (task 0366), or nothing when the lake
+/// did not fail or the run moved its cursor anyway.
+pub fn lake_gap_metrics(gaps: u64, cursor_moved: bool) -> Vec<Metric> {
+    if gaps == 0 || cursor_moved {
+        return Vec::new();
+    }
+    vec![Metric {
+        name: LAKE_GAPS,
+        unit: Unit::Count,
+        values: vec![gaps as f64],
+    }]
+}
+
 /// The missing-candidates datapoint for one run (task 0242), or nothing when
 /// the cold start read BE's `is_sac` set.
 pub fn sac_candidates_unavailable_metrics(unavailable: bool) -> Vec<Metric> {
@@ -340,6 +364,20 @@ mod tests {
         assert_eq!(m.len(), 1);
         assert_eq!(m[0].name, LAKE_FALLBACK_READS);
         assert_eq!(m[0].values, vec![2.0]);
+    }
+
+    /// Task 0366: a lake gap counts only when it held the run.
+    #[test]
+    fn lake_gaps_publish_only_for_a_run_that_did_not_move() {
+        assert!(lake_gap_metrics(0, false).is_empty());
+        assert!(
+            lake_gap_metrics(3, true).is_empty(),
+            "the run moved: no stall"
+        );
+        let m = lake_gap_metrics(3, false);
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].name, LAKE_GAPS);
+        assert_eq!(m[0].values, vec![3.0]);
     }
 
     #[test]

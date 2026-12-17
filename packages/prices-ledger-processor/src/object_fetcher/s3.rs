@@ -11,10 +11,11 @@
 use aws_sdk_s3::Client;
 
 use super::{FetchError, ObjectFetcher};
+use crate::galexie_key::{PUBLIC_LAKE_PREFIX, object_key};
 
-/// SDF's public data lake: Galexie keys identical to BE's bucket, under a prefix.
+/// SDF's public data lake: Galexie keys identical to BE's bucket, under
+/// [`PUBLIC_LAKE_PREFIX`].
 pub const PUBLIC_LAKE_BUCKET: &str = "aws-public-blockchain";
-pub const PUBLIC_LAKE_PREFIX: &str = "v1.1/stellar/ledgers/pubnet/";
 pub const PUBLIC_LAKE_REGION: &str = "us-east-2";
 
 pub struct S3Fetcher {
@@ -32,9 +33,10 @@ impl S3Fetcher {
         }
     }
 
-    /// The public lake: anonymous reads in its own region. Asked at every gap,
-    /// the chain tip included, so its calls are bounded the way the CloudWatch
-    /// publish is: a slow lake costs a run at most ~6 s, never the 60 s limit.
+    /// The public lake: anonymous reads in its own region. Each request is
+    /// bounded the way the CloudWatch publish is (1 s connect, 3 s attempt,
+    /// 6 s in all), but those end when the headers arrive: the body is read
+    /// after them, so `FallbackFetcher` bounds the whole read.
     pub async fn public_lake() -> Self {
         use aws_config::{retry::RetryConfig, timeout::TimeoutConfig};
         use std::time::Duration;
@@ -69,17 +71,18 @@ impl S3Fetcher {
 
 impl ObjectFetcher for S3Fetcher {
     async fn fetch(&self, key: &str) -> Result<Option<Vec<u8>>, FetchError> {
+        let object = object_key(&self.prefix, key);
         match self
             .client
             .get_object()
             .bucket(&self.bucket)
-            .key(format!("{}{key}", self.prefix))
+            .key(&object)
             .send()
             .await
         {
             Ok(out) => {
                 let data = out.body.collect().await.map_err(|e| FetchError::Backend {
-                    key: key.to_string(),
+                    key: object.clone(),
                     detail: e.to_string(),
                 })?;
                 Ok(Some(data.into_bytes().to_vec()))
@@ -90,7 +93,7 @@ impl ObjectFetcher for S3Fetcher {
                     Ok(None)
                 } else {
                     Err(FetchError::Backend {
-                        key: key.to_string(),
+                        key: object,
                         detail: svc.to_string(),
                     })
                 }

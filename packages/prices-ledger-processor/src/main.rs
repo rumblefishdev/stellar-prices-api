@@ -15,14 +15,13 @@
 //! of rewinding to the `INITIAL_CURSOR` seed on every cold start.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use aws_lambda_events::sqs::{BatchItemFailure, SqsBatchResponse, SqsEvent};
 use lambda_runtime::{Error, LambdaEvent, run, service_fn};
 use prices_ledger_processor::{
     cursor::{ClickHouseCursor, Cursor, CursorError},
     metrics,
-    object_fetcher::{FallbackFetcher, S3Fetcher},
+    object_fetcher::{FallbackFetcher, LakeRun, S3Fetcher},
     reconcile::Reconciler,
     sink::ClickHouseSink,
 };
@@ -37,6 +36,15 @@ const ENV_NAME: &str = "ENV_NAME";
 const DEFAULT_MAX_ITERATIONS: usize = 16;
 /// Logical consumer key for this processor's row in `prices.ingest_cursor`.
 const CURSOR_ID: &str = "ledger-processor";
+/// Past this a run ends at its last whole minute, never before one (task
+/// 0366): a third of the 60 s Lambda timeout, leaving room for one more read,
+/// the writes and the metric publish. A run commits its cursor only at its end, so one that
+/// outlives the timeout saves nothing. See `Reconciler::with_time_budget`.
+const RUN_TIME_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
+/// One read from the public lake, body included (task 0366). A file is up to
+/// ~400 KB (median ~150–210 KB); the lake client's own timeouts end at the
+/// headers (6 s).
+const LAKE_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
 type R = Reconciler<FallbackFetcher<S3Fetcher, S3Fetcher>, ClickHouseCursor, ClickHouseSink>;
 
@@ -69,12 +77,13 @@ async fn main() -> Result<(), Error> {
     );
     let sink = sink?;
     // Task 0366: a file BE's bucket lacks is read from SDF's public data lake,
-    // so a restored `prices` refills from any point. Read and reset per run.
-    let lake_reads = Arc::new(AtomicU64::new(0));
+    // so a restored `prices` refills from any point. Started and read per run.
+    let lake_run = Arc::new(LakeRun::default());
     let fetcher = FallbackFetcher::new(
         S3Fetcher::new(aws_sdk_s3::Client::new(&aws_cfg), &bucket),
         lake,
-        lake_reads.clone(),
+        lake_run.clone(),
+        LAKE_READ_TIMEOUT,
     );
 
     // Four independent ClickHouse reads on the cold path — the durable cursor
@@ -151,13 +160,10 @@ async fn main() -> Result<(), Error> {
         "prices-ledger-processor cold start ready"
     );
 
-    let reconciler: Arc<R> = Arc::new(Reconciler::new(
-        fetcher,
-        cursor,
-        sink,
-        registry,
-        pool_registry,
-    ));
+    let reconciler: Arc<R> = Arc::new(
+        Reconciler::new(fetcher, cursor, sink, registry, pool_registry)
+            .with_time_budget(RUN_TIME_BUDGET),
+    );
 
     // CloudWatch client for `ClickHouseWriteLatencyMs` (task 0125). Built once
     // at cold start; the publish itself is best-effort per invocation and runs
@@ -201,7 +207,7 @@ async fn main() -> Result<(), Error> {
         let r = reconciler.clone();
         let cw = cw.clone();
         let env_name = env_name.clone();
-        let lake_reads = lake_reads.clone();
+        let lake_run = lake_run.clone();
         async move {
             handler(
                 event,
@@ -209,7 +215,7 @@ async fn main() -> Result<(), Error> {
                 max_iterations,
                 cw,
                 env_name,
-                lake_reads,
+                lake_run,
                 sac_candidates_loaded,
             )
             .await
@@ -224,7 +230,7 @@ async fn handler(
     max_iterations: usize,
     cw: Arc<aws_sdk_cloudwatch::Client>,
     env_name: Arc<String>,
-    lake_reads: Arc<AtomicU64>,
+    lake_run: Arc<LakeRun>,
     sac_candidates_loaded: bool,
 ) -> Result<SqsBatchResponse, Error> {
     let (payload, _ctx) = event.into_parts();
@@ -232,6 +238,8 @@ async fn handler(
 
     for msg in &payload.records {
         let message_id = msg.message_id.clone().unwrap_or_default();
+        // Per run, so a failed run's lake reads are not counted in the next.
+        lake_run.start();
         match reconciler.run(max_iterations).await {
             Ok(stats) => {
                 info!(
@@ -277,9 +285,12 @@ async fn handler(
                 m.extend(metrics::trades_missing_decimals_metrics(
                     stats.trades_missing_decimals,
                 ));
-                // Task 0366 — files this run read from the public lake.
-                m.extend(metrics::lake_fallback_read_metrics(
-                    lake_reads.swap(0, Ordering::Relaxed),
+                // Task 0366 — files this run read from the public lake, and
+                // its lake failures when it did not move.
+                m.extend(metrics::lake_fallback_read_metrics(lake_run.reads()));
+                m.extend(metrics::lake_gap_metrics(
+                    lake_run.gaps(),
+                    stats.end_cursor != stats.start_cursor,
                 ));
                 if let Err(e) = metrics::publish(&cw, &env_name, &m).await {
                     warn!(error = %e, "cloudwatch metric publish failed (non-fatal)");
