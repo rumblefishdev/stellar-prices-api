@@ -6,6 +6,15 @@
 
 const FILES_PER_PARTITION: i64 = 64_000;
 
+/// SDF's public data lake keeps the same keys under this prefix (task 0366).
+pub const PUBLIC_LAKE_PREFIX: &str = "v1.1/stellar/ledgers/pubnet/";
+
+/// The object a store holds `key` under: `prefix` first. Outside the `lambda`
+/// feature so CI tests it; a wrong lake key would read as a silent miss.
+pub fn object_key(prefix: &str, key: &str) -> String {
+    format!("{prefix}{key}")
+}
+
 pub fn ledger_s3_key(ledger: i64) -> String {
     let part_start = (ledger / FILES_PER_PARTITION) * FILES_PER_PARTITION;
     let part_end = part_start + FILES_PER_PARTITION - 1;
@@ -25,6 +34,16 @@ mod tests {
             ledger_s3_key(62_528_059),
             "FC45E5FF--62528000-62591999/FC45E5C4--62528059.xdr.zst"
         );
+    }
+
+    #[test]
+    fn the_lake_key_of_a_ledger_it_holds() {
+        // Read from the lake by tests/public_lake_it.rs (ledger 65,990,000).
+        assert_eq!(
+            object_key(PUBLIC_LAKE_PREFIX, &ledger_s3_key(65_990_000)),
+            "v1.1/stellar/ledgers/pubnet/FC1129FF--65984000-66047999/FC11128F--65990000.xdr.zst"
+        );
+        assert_eq!(object_key("", "k"), "k");
     }
 
     #[test]

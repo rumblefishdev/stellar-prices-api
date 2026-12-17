@@ -25,6 +25,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use prices_ingest_core::{
     AssetIdentity, AssetRegistry, DecimalsResolver, OfferLookupCounts, OhlcvCandle, OracleSample,
@@ -422,6 +423,76 @@ async fn a_minute_denser_than_the_budget_still_drains_and_is_flagged() {
         end > FIRST + 100,
         "the drain must reach the tip region, not stall early (cursor {end})"
     );
+}
+
+/// Task 0366, #459's review: a run past its time budget ends at its first
+/// whole minute, never before one, so a slow source still moves the cursor.
+/// A zero budget is "past it" from the first read: every run stops one ledger
+/// into the next minute, and the drain still writes each minute once, whole.
+#[tokio::test]
+async fn a_spent_time_budget_ends_each_run_at_its_first_whole_minute() {
+    skip_if_no_fixtures!();
+    let template = template();
+    let per_ledger = per_ledger_totals(&template).await;
+
+    let chain = chain(60, 5_000); // 12 ledgers a minute, as on mainnet
+    let closes: BTreeMap<u64, u64> = chain.iter().copied().collect();
+    let dir = tempdir().unwrap();
+    let (reconciler, fetcher, sink) = harness(dir.path()).await;
+    let reconciler = reconciler.with_time_budget(Duration::ZERO);
+    for (seq, close) in &chain {
+        fetcher.publish(*seq, fabricate(&template, *seq, *close));
+    }
+
+    let first = reconciler.run(32).await.unwrap();
+    let first_minute = minute_of(chain[0].1);
+    let last_of_first_minute = chain
+        .iter()
+        .filter(|(_, c)| minute_of(*c) == first_minute)
+        .map(|(s, _)| *s)
+        .max()
+        .unwrap();
+    assert_eq!(
+        first.end_cursor, last_of_first_minute,
+        "stopped at the first whole minute"
+    );
+    assert_eq!(
+        first.ledgers_held_back, 1,
+        "read one ledger into the next minute, no more"
+    );
+    assert!(!first.forced_partial_flush);
+
+    let mut runs = 1;
+    loop {
+        runs += 1;
+        assert!(runs <= chain.len(), "the drain never ended");
+        let stats = reconciler.run(32).await.unwrap();
+        assert!(!stats.forced_partial_flush);
+        assert_on_minute_boundary(&stats, &closes);
+        if stats.end_cursor == stats.start_cursor {
+            break;
+        }
+    }
+    assert_each_minute_written_once_and_whole(&sink, &chain, &per_ledger);
+}
+
+/// The budget never disables the escape hatch: a minute denser than
+/// `max_iterations` has no whole minute to stop on, so the run reads its full
+/// iteration budget and is forced forward, as without a time budget.
+#[tokio::test]
+async fn a_spent_time_budget_keeps_the_escape_hatch() {
+    skip_if_no_fixtures!();
+    let template = template();
+    let chain = chain(40, 1_000); // 60 ledgers a minute against 16 iterations
+    let dir = tempdir().unwrap();
+    let (reconciler, fetcher, _sink) = harness(dir.path()).await;
+    let reconciler = reconciler.with_time_budget(Duration::ZERO);
+    for (seq, close) in &chain {
+        fetcher.publish(*seq, fabricate(&template, *seq, *close));
+    }
+    let stats = reconciler.run(16).await.unwrap();
+    assert!(stats.forced_partial_flush);
+    assert_eq!(stats.end_cursor, FIRST + 15);
 }
 
 /// Review of PR #313, 2026-09-17, finding 1: a one-shot CLI run that crosses a

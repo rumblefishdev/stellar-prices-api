@@ -3,7 +3,7 @@ id: "0007"
 title: "Live data sink on shared Hetzner ClickHouse, not Prices-owned RDS Postgres"
 status: accepted
 deciders: [okarcz]
-related_tasks: ["0044", "0045", "0046", "0047", "0011", "0017", "0038", "0039", "0040", "0359"]
+related_tasks: ["0044", "0045", "0046", "0047", "0011", "0017", "0038", "0039", "0040", "0359", "0364", "0365", "0366", "0367"]
 related_adrs: ["0001", "0003", "0004", "0005", "0006"]
 tags: [architecture, infrastructure, clickhouse, hetzner, shared-infra, block-explorer, data-sink, live-ingestion]
 links:
@@ -70,6 +70,13 @@ history:
     note: >
       Amended (task 0359): the backup is weekly, not daily; B7 is resolved as
       weekly. See § Amendment (2026-12-14).
+  - date: 2026-12-15
+    status: accepted
+    who: stkrolikiewicz
+    note: >
+      Amended (tasks 0364, 0365, 0366): replay reads the public lake where BE's
+      bucket lacks a file; the bucket itself is still needed (task 0367). See
+      § Amendment (2026-12-15).
 ---
 
 # ADR 0007: Live data sink on shared Hetzner ClickHouse, not Prices-owned RDS Postgres
@@ -343,14 +350,23 @@ explorer's [`docs/backups.md`](https://github.com/rumblefishdev/soroban-block-ex
 
 BE may stop keeping its ledger files: its task 0685 proposes a 30-day
 lifecycle on the bucket, and no S3 bucket at all once its ingestion moves to
-Hetzner. The processor no longer depends on them (task 0366). It resumes from
+Hetzner. The processor no longer depends on the files (task 0366). It resumes from
 its cursor and reads each file from BE's bucket, or, where the bucket lacks it,
 from the public Stellar data lake (`aws-public-blockchain`,
 `v1.1/stellar/ledgers/pubnet/`, read anonymously), whose files gave the same
 rows over 80,000 ledgers (task 0365). So OHLCV data replays after a restore of
 any age, and the 2026-12-14 Amendment's "replays from BE's S3 archive" reads
 "replays from BE's files or the lake". The lake is SDF's (AWS Open Data): how
-long it keeps files is not ours to decide.
+long it keeps files is not ours to decide. Past 20 s a run ends at its last
+whole minute, never before one, so a lake under ~4 s a read slows a refill
+without stalling it, and a slower one fails the run (Lambda `Errors`). A lake
+read cut at 8 s is a miss, like a lake error, counted in `LakeGaps` when it
+holds the run.
+
+The processor still needs the bucket itself. Its runs are triggered by the
+bucket's PutObject events (SNS → the `prices-ingest` queue), and a deleted
+bucket answers `NoSuchBucket`, which fails a run before the lake is asked.
+Before BE removes the bucket, both must change (task 0367).
 
 ## References
 
