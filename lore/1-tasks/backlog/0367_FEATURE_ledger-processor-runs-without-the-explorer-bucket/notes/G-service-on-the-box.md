@@ -73,6 +73,10 @@ Before it:
 - Create the rollback's trigger, disabled: an EventBridge schedule that
   invokes the Lambda every minute. After Galexie leaves the bucket there are
   no doorbells, so re-enabling the SQS mapping would start nothing.
+  The schedule's target sends a constant input with one record,
+  `{"Records":[{}]}`: the handler takes only an `SqsEvent` and runs the
+  reconciler once per record, so a plain scheduled event fails to parse and
+  an empty `Records` starts no run.
 - Settle the alarms (below).
 
 Then:
