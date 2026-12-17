@@ -24,6 +24,7 @@ import {
   mtlsSecretName,
   portalOauthSecretName,
   secretsManagerLayerArn,
+  x402ApiKeySecretName,
 } from '../mtls.js';
 
 const DLQ_RETENTION_DAYS = 14;
@@ -561,6 +562,25 @@ export class ComputeStack extends cdk.Stack {
       }),
     );
 
+    // Read on the x402 facilitator's API key, the same shape again. While the
+    // secret does not exist, payments go without a key and each cold start
+    // logs one warning.
+    if (config.x402) {
+      this.apiHandlerRole.addToPrincipalPolicy(
+        new iam.PolicyStatement({
+          sid: 'ReadX402ApiKeySecret',
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: [
+            mtlsSecretArnFromParts(
+              awsRegion,
+              accountId,
+              x402ApiKeySecretName(envName),
+            ),
+          ],
+        }),
+      );
+    }
+
     // ---------------------------------------------------------------
     // Self-service API keys (task 0187) — API Gateway CONTROL plane.
     // ---------------------------------------------------------------
@@ -1073,14 +1093,15 @@ export class ComputeStack extends cdk.Stack {
         PORTAL_WEB_ORIGIN: config.portalWebOrigin,
         // The paid routes under `/x402/v1/` (task 0356). Without
         // `X402_PAY_TO` the handler mounts none of them. An address, a network
-        // name and two prices: nothing here is a secret, and the service holds
-        // no key for the account.
+        // name, two prices and the NAME of the facilitator's API key: nothing
+        // here is a secret, and the service holds no key for the account.
         ...(config.x402
           ? {
               X402_PAY_TO: config.x402.payTo,
               X402_NETWORK: config.x402.network,
               X402_PRICE_USD: config.x402.priceUsd,
               X402_PRICE_HEAVY_USD: config.x402.priceHeavyUsd,
+              X402_API_KEY_SECRET_NAME: x402ApiKeySecretName(envName),
             }
           : {}),
       },

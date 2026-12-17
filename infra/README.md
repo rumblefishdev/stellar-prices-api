@@ -622,6 +622,12 @@ OAuth bundle: its `redirect_uri` is re-pointed by hand whenever the backend's
 hostname changes (it did on 2026-08-31, task 0194). Rotating a certificate is
 `aws secretsmanager put-secret-value` on the same name. No deploy is needed.
 
+One more secret is optional: `prices/{env}/x402-facilitator-api-key`, the API
+key the paid routes send to the x402 facilitator. Its whole text is the key, not
+JSON, and the operator creates it like the others. The api-handler reads it at
+cold start, so running environments take a new value only after a recycle.
+Without it, payments go without a key and each cold start logs one warning.
+
 ## The portal's usage-plan handshake
 
 Task 0187 needs the `pricing-api-free` usage-plan id inside the api-handler, and

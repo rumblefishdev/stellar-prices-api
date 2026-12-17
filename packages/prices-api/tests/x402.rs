@@ -50,6 +50,10 @@ async fn a_wrong_setting_leaves_the_application_running_without_paid_routes() {
             price_usd: "free".to_owned(),
             ..settings(&facilitator, "stellar:testnet")
         },
+        Settings {
+            api_key: "two\nlines".to_owned(),
+            ..settings(&facilitator, "stellar:testnet")
+        },
         settings(&facilitator, "stellar:mainnet"),
     ] {
         let seller = seller(Some(&wrong), &config(&[]), AppState::without_ch());
@@ -203,6 +207,46 @@ async fn a_listed_asset_passes_the_sandbox_however_the_path_writes_it() {
     }
     // A request the route refuses costs nothing.
     assert_eq!(facilitator.settled(), 0);
+}
+
+#[tokio::test]
+async fn the_api_key_is_sent_with_a_payment_and_an_empty_one_is_not() {
+    for (api_key, authorized) in [
+        (
+            "a-test-key",
+            vec![("/verify".to_owned(), "Bearer a-test-key".to_owned())],
+        ),
+        ("", vec![]),
+    ] {
+        let facilitator = MockFacilitator::start().await;
+        let settings = Settings {
+            api_key: api_key.to_owned(),
+            ..settings(&facilitator, "stellar:testnet")
+        };
+        let seller = seller(Some(&settings), &config(&[]), AppState::without_ch());
+
+        // The sandbox refuses the asset after the payment is verified.
+        let uri = format!("/x402/v1/assets/{AQUA}/price");
+        let (status, _, _) = pay(&seller, &uri, None).await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(facilitator.asked(), ["/supported", "/verify"]);
+        assert_eq!(facilitator.authorized(), authorized);
+    }
+}
+
+#[tokio::test]
+async fn debug_output_does_not_show_the_api_key() {
+    let facilitator = MockFacilitator::start().await;
+    let settings = Settings {
+        api_key: "a-test-key".to_owned(),
+        ..settings(&facilitator, "stellar:testnet")
+    };
+
+    let debug = format!("{settings:?}");
+
+    assert!(debug.contains(PAY_TO), "{debug}");
+    assert!(!debug.contains("a-test-key"), "{debug}");
 }
 
 #[tokio::test]
