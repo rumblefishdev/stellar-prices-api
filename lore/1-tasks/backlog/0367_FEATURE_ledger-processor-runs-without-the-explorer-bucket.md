@@ -9,6 +9,7 @@ tags: ["ledger-processor", "galexie", "s3", "lake", "effort-medium", "priority-m
 links:
   - https://github.com/rumblefishdev/soroban-block-explorer/tree/develop/lore/1-tasks/backlog/0685_RESEARCH_mainnet-ingestion-off-aws
   - https://github.com/rumblefishdev/stellar-prices-api/pull/458
+  - https://github.com/rumblefishdev/soroban-block-explorer/pull/814
 history:
   - date: 2026-12-15
     status: backlog
@@ -16,6 +17,13 @@ history:
     note: >
       Spawned from 0366 after #458's review: with the lake fallback the
       processor needs no kept files, but it still needs the bucket to exist.
+  - date: 2026-12-17
+    status: backlog
+    who: stkrolikiewicz
+    note: >
+      Decided: the processor moves to the box (ch-prod-01) as a service,
+      with Galexie, in the explorer's cutover step 3. Step 1 rewritten; the
+      schedule and box-doorbell options are dropped.
 ---
 
 # The ledger processor runs without the explorer's bucket
@@ -48,20 +56,65 @@ the processor run, and our stacks deploy, without it before that happens.
 - What replaces the bucket is the explorer's choice in 0685 stage 2: an
   S3-compatible store on ch-prod-01 (versitygw), with the readers on the box.
 
+## Decision (2026-12-17)
+
+The processor moves to ch-prod-01 and runs there as a service, reading the box
+store (versitygw) with the public lake as its fallback. It moves in the same
+window as Galexie (the explorer's cutover step 3, its 0691), not before: on
+the box it must never read S3, because it reads each file 6–7 times (~50–58 USD
+a month of egress, the explorer's stage-2 plan). Not chosen: an EventBridge
+schedule or doorbells from the box, both of which keep the Lambda and make the
+lake the source of every new file.
+
+What the code already allows (read on `efa2bfe5`):
+
+- `Reconciler<Fetcher, Cursor, Sink>` is generic and the Lambda only wraps
+  `reconciler.run(max_iterations)`; `bin/cli.rs` already drives the same loop
+  outside Lambda. No move-only PR is needed first.
+- `ClickHouseSink::plaintext(url)` exists beside `from_lambda_env()` (mTLS).
+- Metrics go out with `PutMetricData` already (`metrics::publish`), not EMF.
+- `FallbackFetcher<primary, lake>` takes any primary: the box store replaces
+  the explorer's bucket.
+
+The explorer's indexer made the same move in its 0693 (#814); its review
+found what a service needs that a Lambda got for free.
+
 ## Implementation Plan
 
-### Step 1: A trigger that does not need the bucket
+Step 2 does not depend on the box and goes first, deployed to the Lambda.
+Step 3 removes what the Lambda still runs on (its trigger, `BUCKET_NAME`), so
+it lands with 1f, and before the explorer removes its topic (its 0696).
 
-Options, to choose with the explorer's stage-2 design:
-- an EventBridge schedule (every minute; a run drains up to `maxIterations`);
-- doorbells from the box when Galexie writes a file;
-- the processor moving to the box with the other readers.
+### Step 1: The processor as a service on the box
+
+- **1a. A `serve` binary** in `prices-ledger-processor`: `reconciler.run` in a
+  loop (at once after a run that stored ledgers, a short wait after one that
+  found nothing), the box store as primary through an S3 endpoint from the
+  environment, ClickHouse over plain HTTP. From #814's review: a time limit
+  on each run and on each metric send (the Lambda's timeout did both),
+  a growing wait after failures in a row, required configuration with no
+  local defaults, and the process ends if a background task does.
+- **1b. An x86_64 image.** The box is x86_64, the Lambdas arm64. Registry
+  (GHCR or ECR) is decided with the explorer's 0693 PR c.
+- **1c. Credentials on the box** for `cloudwatch:PutMetricData`: the
+  explorer's box role (its 0692) or one of ours; to settle with that task.
+- **1d. The container** in the explorer's Ansible role `ingestion` (its 0694
+  plans for "indexer and processor containers"), with a memory limit inside
+  the box's budget. The processor is not yet counted in that budget.
+- **1e. Cutover**, in the explorer's step-3 window: Galexie moves to the box
+  store; disable the Lambda's SQS event source mapping; start the service,
+  which continues from the ClickHouse cursor. Never both at once.
+  _Rollback:_ stop the service, re-enable the mapping; the Lambda reads the
+  lake (0366), never the box.
+- **1f. Retire the Lambda path** after a week without rollback: the function,
+  the `prices-ingest` queue and its subscription (with Step 3).
 
 ### Step 2: A missing primary source is a miss
 
-Read `NoSuchBucket` (and an unreachable primary, if the primary moves to the
-box) as `Ok(None)`, so the lake is asked; or drop the primary and read the box
-store and the lake as the two sources.
+Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. The Lambda then stays
+usable as the rollback of 1e after the bucket is gone. Whether an unreachable
+box store is a miss too (the service falls back to the lake) or an error (it
+waits for the box) is decided in 1a.
 
 ### Step 3: Our stacks deploy without the explorer's parameters
 
@@ -76,7 +129,10 @@ store and the lake as the two sources.
 
 ## Acceptance Criteria
 
-- [ ] With the bucket's events gone, runs still start and keep the tip.
+- [ ] On the box, the service keeps the tip from the box store with the
+      bucket's events gone; over one range its rows equal the Lambda's.
+- [ ] Killed mid-run, the service resumes from the cursor without a gap.
+- [ ] The alarms that read the processor's metrics see the same series.
 - [ ] With the bucket gone, a run reads from the lake instead of failing (test).
 - [ ] ADR 0007 § Amendment (2026-12-15) updated: the bucket is no longer needed.
 - [ ] No synthesized template declares a `/platform/{env}/*` SSM parameter, so
