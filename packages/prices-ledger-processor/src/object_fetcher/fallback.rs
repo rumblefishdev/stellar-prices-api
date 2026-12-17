@@ -9,37 +9,43 @@
 //! tip included: there the lake normally has no file yet either, and the run
 //! stops exactly as it did before.
 //!
-//! A run commits its cursor only at its end, so one that outlives the Lambda
-//! timeout commits nothing, and the next starts from the same place. A slow
-//! lake must therefore end a run early, not stretch it: once a run has spent
-//! its budget on the second source, every further miss is a gap. The run then
-//! stops and commits what it read, and the next doorbell carries on.
+//! Each read from the second source is cut at `read_timeout`, the body
+//! included (the SDK's own timeouts end when the headers arrive), and a cut
+//! read is a gap like an error. How long a whole run may take is the
+//! reconciler's call (`Reconciler::with_time_budget`): only it knows where a
+//! minute ends.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tracing::warn;
 
 use super::{FetchError, ObjectFetcher};
 
 /// What the second source did in the current run. The handler calls
-/// [`LakeRun::start`] before each run and reads [`LakeRun::reads`] after it.
+/// [`LakeRun::start`] before each run and reads the counts after it.
 #[derive(Default)]
 pub struct LakeRun {
     reads: AtomicU64,
-    spent_ms: AtomicU64,
+    gaps: AtomicU64,
 }
 
 impl LakeRun {
     pub fn start(&self) {
         self.reads.store(0, Ordering::Relaxed);
-        self.spent_ms.store(0, Ordering::Relaxed);
+        self.gaps.store(0, Ordering::Relaxed);
     }
 
     /// Objects the second source served in this run (`LakeFallbackReads`).
     pub fn reads(&self) -> u64 {
         self.reads.load(Ordering::Relaxed)
+    }
+
+    /// Reads from the second source that failed or were cut and so ended the
+    /// run at a gap (`LakeGaps`).
+    pub fn gaps(&self) -> u64 {
+        self.gaps.load(Ordering::Relaxed)
     }
 }
 
@@ -47,17 +53,17 @@ pub struct FallbackFetcher<P, S> {
     primary: P,
     secondary: S,
     run: Arc<LakeRun>,
-    budget: Duration,
+    read_timeout: Duration,
 }
 
 impl<P, S> FallbackFetcher<P, S> {
-    /// `budget` is the time one run may spend waiting on `secondary`.
-    pub fn new(primary: P, secondary: S, run: Arc<LakeRun>, budget: Duration) -> Self {
+    /// `read_timeout` bounds one read from `secondary`, body included.
+    pub fn new(primary: P, secondary: S, run: Arc<LakeRun>, read_timeout: Duration) -> Self {
         Self {
             primary,
             secondary,
             run,
-            budget,
+            read_timeout,
         }
     }
 }
@@ -71,22 +77,20 @@ where
         if let Some(bytes) = self.primary.fetch(key).await? {
             return Ok(Some(bytes));
         }
-        if self.run.spent_ms.load(Ordering::Relaxed) >= self.budget.as_millis() as u64 {
-            warn!(key, "fallback budget spent for this run; treated as a gap");
-            return Ok(None);
-        }
-        let started = Instant::now();
-        let result = self.secondary.fetch(key).await;
-        let spent = started.elapsed().as_millis() as u64;
-        self.run.spent_ms.fetch_add(spent, Ordering::Relaxed);
-        match result {
-            Ok(Some(bytes)) => {
+        match tokio::time::timeout(self.read_timeout, self.secondary.fetch(key)).await {
+            Ok(Ok(Some(bytes))) => {
                 self.run.reads.fetch_add(1, Ordering::Relaxed);
                 Ok(Some(bytes))
             }
-            Ok(None) => Ok(None),
-            Err(error) => {
+            Ok(Ok(None)) => Ok(None),
+            Ok(Err(error)) => {
+                self.run.gaps.fetch_add(1, Ordering::Relaxed);
                 warn!(%error, key, "fallback source failed; treated as a gap");
+                Ok(None)
+            }
+            Err(_) => {
+                self.run.gaps.fetch_add(1, Ordering::Relaxed);
+                warn!(key, timeout = ?self.read_timeout, "fallback read cut; treated as a gap");
                 Ok(None)
             }
         }
@@ -139,6 +143,8 @@ mod tests {
     async fn missing_from_both_is_a_gap() {
         let f = fetcher(&dir_with(&[]), &dir_with(&[]));
         assert_eq!(f.fetch("k").await.unwrap(), None);
+        // The lake's plain 404 at the tip, not a failure: no `LakeGaps`.
+        assert_eq!((f.run.reads(), f.run.gaps()), (0, 0));
     }
 
     #[tokio::test]
@@ -147,6 +153,7 @@ mod tests {
         std::fs::create_dir(lake.path().join("k")).unwrap(); // reading a directory fails
         let f = fetcher(&dir_with(&[]), &lake);
         assert_eq!(f.fetch("k").await.unwrap(), None);
+        assert_eq!(f.run.gaps(), 1);
     }
 
     #[tokio::test]
@@ -157,19 +164,34 @@ mod tests {
         assert!(f.fetch("k").await.is_err());
     }
 
-    #[tokio::test]
-    async fn a_spent_budget_makes_a_miss_a_gap_until_the_next_run() {
-        let (ours, lake) = (dir_with(&[]), dir_with(&[("k", b"lake")]));
-        let mut f = fetcher(&ours, &lake);
-        f.budget = Duration::ZERO;
-        assert_eq!(f.fetch("k").await.unwrap(), None);
-        assert_eq!(f.run.reads(), 0);
+    /// A lake that answers after `delay`, as a slow network would.
+    struct SlowLake {
+        disk: LocalDiskFetcher,
+        delay: Duration,
+    }
 
-        f.budget = Duration::from_millis(1);
-        f.run.spent_ms.store(5, Ordering::Relaxed); // a slow read earlier in the run
+    impl ObjectFetcher for SlowLake {
+        async fn fetch(&self, key: &str) -> Result<Option<Vec<u8>>, FetchError> {
+            tokio::time::sleep(self.delay).await;
+            self.disk.fetch(key).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slow_lake_read_is_cut_and_read_as_a_gap() {
+        let (ours, lake) = (dir_with(&[]), dir_with(&[("k", b"lake")]));
+        let f = FallbackFetcher::new(
+            LocalDiskFetcher::new(ours.path()),
+            SlowLake {
+                disk: LocalDiskFetcher::new(lake.path()),
+                delay: Duration::from_secs(5),
+            },
+            Arc::new(LakeRun::default()),
+            Duration::from_millis(20),
+        );
         assert_eq!(f.fetch("k").await.unwrap(), None);
+        assert_eq!((f.run.reads(), f.run.gaps()), (0, 1));
         f.run.start();
-        assert_eq!(f.fetch("k").await.unwrap(), Some(b"lake".to_vec()));
-        assert_eq!(f.run.reads(), 1);
+        assert_eq!((f.run.reads(), f.run.gaps()), (0, 0), "reset per run");
     }
 }

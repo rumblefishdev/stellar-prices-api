@@ -357,8 +357,11 @@ from the public Stellar data lake (`aws-public-blockchain`,
 rows over 80,000 ledgers (task 0365). So OHLCV data replays after a restore of
 any age, and the 2026-12-14 Amendment's "replays from BE's S3 archive" reads
 "replays from BE's files or the lake". The lake is SDF's (AWS Open Data): how
-long it keeps files is not ours to decide. A run waits on the lake at most 20 s
-in all; past that a miss is a gap, and the next run carries on.
+long it keeps files is not ours to decide. Past 20 s a run ends at its last
+whole minute, never before one, so a lake under ~4 s a read slows a refill
+without stalling it, and a slower one fails the run (Lambda `Errors`). A lake
+read cut at 8 s is a miss, like a lake error, counted in `LakeGaps` when it
+holds the run.
 
 The processor still needs the bucket itself. Its runs are triggered by the
 bucket's PutObject events (SNS → the `prices-ingest` queue), and a deleted

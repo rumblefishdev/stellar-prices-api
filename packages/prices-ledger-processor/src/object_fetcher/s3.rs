@@ -35,8 +35,8 @@ impl S3Fetcher {
 
     /// The public lake: anonymous reads in its own region. Each request is
     /// bounded the way the CloudWatch publish is (1 s connect, 3 s attempt,
-    /// 6 s in all). A run asks it once per missing file, so a run's total is
-    /// bounded by the fallback's budget instead (`FallbackFetcher`).
+    /// 6 s in all), but those end when the headers arrive: the body is read
+    /// after them, so `FallbackFetcher` bounds the whole read.
     pub async fn public_lake() -> Self {
         use aws_config::{retry::RetryConfig, timeout::TimeoutConfig};
         use std::time::Duration;
