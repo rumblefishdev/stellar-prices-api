@@ -9,7 +9,7 @@ history:
   - date: 2026-12-17
     status: developing
     who: stkrolikiewicz
-    note: 'Decisions of 2026-12-17; the number of failures before the lake is open.'
+    note: 'Decisions of 2026-12-17, the threshold of two minutes included.'
 ---
 
 # The processor moves to the box
@@ -24,8 +24,8 @@ history:
 3. **Registry.** GHCR. The explorer's plan still lists the registry as open
    for its own image (its 0693 PR c).
 4. **A box store that does not answer** is an error first: the run fails and
-   is retried. Only after failures in a row is it a miss, and the lake is
-   asked.
+   is retried. Once it has not answered for two minutes it is a miss, and the
+   lake is asked.
 
 ## Not chosen
 
@@ -52,13 +52,52 @@ file once Galexie leaves S3.
   once, and after `kill -9` Docker restarted it within 1 s (the explorer's
   0690 box tests). A switch to the lake on each of those would make
   `LakeFallbackReads` stop meaning that something is wrong.
-- A store that stays down stops Galexie too, so no new file appears on the
-  box. The lake is then the only source of new ledgers, which is what 0366
-  is for.
-- Not tested in 0690: a full disk, wrong keys after a deploy.
 - How late the lake is behind the tip has not been measured.
 
-## Open: how many failures before the lake
+## When the store is down, and what else is
+
+Everything is on one box: versitygw (its own Docker network, port 7070 on
+`127.0.0.1`, files in `/var/lib/versitygw`, a 1 GiB memory limit), Galexie,
+ClickHouse on the same disk, and after the move the processor.
+
+| What happens | Store | ClickHouse | Does the lake help |
+| --- | --- | --- | --- |
+| Restart or deploy of versitygw | back in seconds | up | not needed |
+| versitygw crashes | Docker restarts it in ~1 s | up | not needed |
+| Docker daemon restart | keeps running (`live-restore`) | up | not needed |
+| Container in a restart loop: bad image, keys or config after a deploy | down until fixed | up | **yes** |
+| Data directory or bucket damaged or removed | down, or answers 404 | up | **yes** |
+| A network or port change that hides the store from the processor | unreachable | up | **yes** |
+| Disk full | reads work, writes fail | writes fail too | no |
+| Box reboot, hardware, host network | down | down | no |
+
+- The first three rows are measured (0690). The rest is reasoned from the
+  layout, not tested; 0690 did not cover a full disk or wrong keys.
+- The lake helps only in the three middle rows: mistakes of configuration and
+  deploy, most likely while someone is working on the box.
+- A full disk is not "the store does not answer": existing files are served
+  and the next one is a plain 404, a miss, so the lake is asked with no
+  threshold. ClickHouse shares the disk, so the write fails anyway.
+- More frequent than a down store is a store that answers while Galexie does
+  not write (stopped, credentials expired, waiting for core). That is a 404
+  too, and the fallback works at once, as in the Lambda today. The rule
+  above does not touch it.
+- Assumed: the processor's container is on a network that reaches the
+  store's port. The role that places it (the explorer's 0694) does not exist
+  yet.
+
+## The threshold: two minutes
+
+Decided 2026-12-17. The store is a miss once it has not answered for two
+minutes, counted from the first failure in a row and reset by any answer,
+a 404 included. Time, not a count of failures, because the waits between
+them grow.
+
+- Far past a restart (seconds), so a restart never reaches the lake.
+- It costs little to be careful: the rule covers only the three middle rows
+  of the table, and the common path to the lake, a 404, has no threshold.
+- The cost is two minutes without new prices in those rows, before the lake
+  takes over.
 
 The explorer gives no number to copy. Its `serve` (#814) has no lake fallback:
 it refuses the lake at start, and its lake path is `backfill-runner` run by
@@ -70,8 +109,3 @@ hand. What it has instead:
 | A failed reconcile | retried after 5 s, doubling with each failure in a row, up to 60 s, with no end |
 | A reconcile that does not finish | abandoned after 600 s, retried the same way |
 | One ledger's ClickHouse write | retried after 50, 200 and 800 ms |
-
-So the number is ours to set in 1a. It is better stated as time than as a
-count, since the waits between failures grow: with the explorer's 5, 10, 20 s
-the third failure in a row comes about 35 s after the first, well past a
-restart. Not decided.

@@ -21,8 +21,9 @@ history:
   wait after one that found nothing.
 - The box store as primary, through an S3 endpoint from the environment;
   ClickHouse over plain HTTP (`ClickHouseSink::plaintext`).
-- The rule for a store that does not answer: an error first, a miss after
-  failures in a row (`S-processor-on-the-box.md`, where the number is open).
+- The rule for a store that does not answer: an error first, a miss once it
+  has not answered for two minutes (`S-processor-on-the-box.md`). The primary
+  client gets time limits; today only the lake's has them.
 - From the review of the explorer's `serve` (#814), what a service needs that
   the Lambda got for free:
   - a time limit on each run and on each metric send (the Lambda's function

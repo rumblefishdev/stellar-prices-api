@@ -25,8 +25,8 @@ history:
       with Galexie, in the explorer's cutover step 3. Step 1 rewritten; the
       schedule and box-doorbell options are dropped. Also decided: the
       image goes to GHCR, and an unreachable box store is an error first, a
-      miss only after failures in a row. Converted to a directory; the
-      reasons and the sub-steps are in notes/.
+      miss after two minutes without an answer. Converted to a directory;
+      the reasons and the sub-steps are in notes/.
 ---
 
 # The ledger processor runs without the explorer's bucket
@@ -64,8 +64,8 @@ the processor run, and our stacks deploy, without it before that happens.
 The processor moves to ch-prod-01 and runs there as a service, reading the box
 store (versitygw) with the public lake as its fallback, in the same window as
 Galexie (the explorer's cutover step 3). The image goes to GHCR. A box store
-that does not answer is an error first and a miss only after failures in a
-row. Reasons, what was not chosen and what the code already allows:
+that does not answer is an error first and a miss once it has not answered
+for two minutes. Reasons, what was not chosen and what the code already allows:
 `notes/S-processor-on-the-box.md`.
 
 ## Implementation Plan
@@ -109,8 +109,8 @@ store that does not answer is built in 1a.
 - [ ] Killed mid-run, the service resumes from the cursor without a gap.
 - [ ] The alarms that read the processor's metrics see the same series.
 - [ ] With the bucket gone, a run reads from the lake instead of failing (test).
-- [ ] A box store that fails once fails the run; one that keeps failing is
-      read from the lake (test).
+- [ ] A box store that does not answer fails the run; after two minutes
+      without an answer the lake is read instead (test).
 - [ ] ADR 0007 § Amendment (2026-12-15) updated: the bucket is no longer needed.
 - [ ] No synthesized template declares a `/platform/{env}/*` SSM parameter, so
       Compute and EventBridge deploy with none of the explorer's (checked on
