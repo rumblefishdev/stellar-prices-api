@@ -37,6 +37,12 @@ history:
     note: >
       Activated for Step 2 and Step 3a, on the Lambda. 1a-1f and 3b follow
       after this PR merges.
+  - date: 2026-12-18
+    status: active
+    who: stkrolikiewicz
+    note: >
+      1a built: the `serve` binary. Its rows over 26 hours equal production's,
+      also under 39 kills and four kinds of store failure. Next: 1b.
 ---
 
 # The ledger processor runs without the explorer's bucket
@@ -123,12 +129,12 @@ Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. With the schedule of
       failing (test).
 - [x] **3a.** No template reads `ch-domain` or the passphrase from
       `/platform/{env}/*` (checked on `infra/cdk.out`).
-- [ ] **1a.** A store that answers 403, 5xx or not at all fails the run; after
+- [x] **1a.** A store that answers 403, 5xx or not at all fails the run; after
       two minutes of that the lake is read. A success or a 404 resets the
       clock (tests).
-- [ ] **1a.** Over a range the Lambda has written, the service's rows in a
+- [x] **1a.** Over a range the Lambda has written, the service's rows in a
       scratch database equal production's, by count and hash per table.
-- [ ] **1a.** Killed mid-run, the service resumes from the cursor without a gap.
+- [x] **1a.** Killed mid-run, the service resumes from the cursor without a gap.
 - [ ] **1b.** The image reaches GHCR only through `deploy-production.yml`,
       with its approval; the package is private.
 - [ ] **1c.** The box's keys can do `PutMetricData` on `Prices/Ingest` and
@@ -167,3 +173,45 @@ Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. With the schedule of
   merge, creating any seed a release reads for the first time; §5 seeds both;
   the ledger-processor runbook checks them in preflight. The release that
   carries this change needs both parameters in production first.
+
+## Step 1a, as built (2026-12-18)
+
+- **The binary:** `src/bin/serve.rs` reads the environment and builds the parts,
+  `src/serve.rs` is the loop. What it does, its limits and its environment:
+  `packages/prices-ledger-processor/README.md` § The service on the box.
+- **The two-minute rule** is a fetcher of its own around the store
+  (`object_fetcher/two_minute_rule.rs`), inside the unchanged `FallbackFetcher`.
+- **The features:** `aws` (S3 and CloudWatch) is split out of `lambda`. The
+  Lambda's behaviour is unchanged; the metrics of a run and the CloudWatch client
+  moved to `metrics.rs`, so both send the same.
+- **Tests:** `tests/serve_loop.rs` (the loop, on paused time),
+  `tests/store_answers.rs` (403, 503, a silent store, 404, on a local HTTP stub)
+  and the rule's own. CI runs them in a new step with `--features aws`.
+- **Evidence:** `notes/R-serve-against-production.md`.
+
+### Design decisions
+
+From the plan: agreed 5 and 9-11, and the list from #814 in
+`G-service-on-the-box.md`. There is no background task, so "the process ends if
+one does" holds by itself.
+
+Emerged:
+
+1. **At most 20 s between attempts** (5, 10, then 20 s), and **the registries are
+   loaded again every 2 h**: points 4 and 3 of `G-alarms-on-the-box.md`, which is
+   proposed, not agreed. The reload is done inside the process, not by the clean
+   exit that note calls the smallest fix: an exit would need the restart policy
+   to be right and would reset the two-minute clock.
+2. **`IngestionLagSeconds` is not in it.** That note puts it in the Lambda first,
+   in a PR of its own. Until then nothing watches the service for a stall but
+   `rollup-freshness-1m`, so it must be there before 1e.
+3. **A missing bucket is an answer** (404), like a missing key: the lake is read at
+   once, with no two minutes. It comes from Step 2. A wrong `BUCKET_NAME` is then
+   seen only in `LakeFallbackReads`.
+4. **The store's region is a required setting** (`LEDGER_S3_REGION`): versitygw
+   refuses a signature for any region but its own.
+5. **The service never seeds a cursor.** With an empty `prices.ingest_cursor` it
+   does not start.
+6. **5 s after a run that moved nothing.** Each run reads the open minute again.
+
+For 1d: `stop_grace_period` over 70 s, and never beside the Lambda.

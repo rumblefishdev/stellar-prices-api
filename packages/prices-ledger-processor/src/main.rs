@@ -19,10 +19,10 @@ use std::sync::Arc;
 use aws_lambda_events::sqs::{BatchItemFailure, SqsBatchResponse, SqsEvent};
 use lambda_runtime::{Error, LambdaEvent, run, service_fn};
 use prices_ledger_processor::{
-    cursor::{ClickHouseCursor, Cursor, CursorError},
+    cursor::{ClickHouseCursor, Cursor, CursorError, LIVE_CURSOR_ID},
     metrics,
-    object_fetcher::{FallbackFetcher, LakeRun, S3Fetcher},
-    reconcile::Reconciler,
+    object_fetcher::{FallbackFetcher, LakeRun, READ_TIMEOUT, S3Fetcher},
+    reconcile::{RUN_TIME_BUDGET, Reconciler},
     sink::ClickHouseSink,
 };
 use tracing::{error, info, warn};
@@ -34,17 +34,6 @@ const ENV_MAX_ITERATIONS: &str = "MAX_ITERATIONS";
 /// this account carries it as its `Environment` dimension.
 const ENV_NAME: &str = "ENV_NAME";
 const DEFAULT_MAX_ITERATIONS: usize = 16;
-/// Logical consumer key for this processor's row in `prices.ingest_cursor`.
-const CURSOR_ID: &str = "ledger-processor";
-/// Past this a run ends at its last whole minute, never before one (task
-/// 0366): a third of the 60 s Lambda timeout, leaving room for one more read,
-/// the writes and the metric publish. A run commits its cursor only at its end, so one that
-/// outlives the timeout saves nothing. See `Reconciler::with_time_budget`.
-const RUN_TIME_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
-/// One read from the public lake, body included (task 0366). A file is up to
-/// ~400 KB (median ~150–210 KB); the lake client's own timeouts end at the
-/// headers (6 s).
-const LAKE_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
 type R = Reconciler<FallbackFetcher<S3Fetcher, S3Fetcher>, ClickHouseCursor, ClickHouseSink>;
 
@@ -83,7 +72,7 @@ async fn main() -> Result<(), Error> {
         S3Fetcher::new(aws_sdk_s3::Client::new(&aws_cfg), &bucket),
         lake,
         lake_run.clone(),
-        LAKE_READ_TIMEOUT,
+        READ_TIMEOUT,
     );
 
     // Four independent ClickHouse reads on the cold path — the durable cursor
@@ -112,7 +101,7 @@ async fn main() -> Result<(), Error> {
     //   yet seeded by the 0053 backfill) is fine: AMM swaps for pre-existing pools
     //   stay unresolved but SDEX is unaffected. ABSENT is NOT fine: the read errors
     //   and init fails (taking SDEX down too), so schema must be applied before deploy.
-    let cursor = ClickHouseCursor::new(sink.client().clone(), CURSOR_ID);
+    let cursor = ClickHouseCursor::new(sink.client().clone(), LIVE_CURSOR_ID);
     let (cursor_state, registry, pool_registry) = tokio::join!(
         cursor.read(),
         sink.load_ingest_registry(),
@@ -156,7 +145,7 @@ async fn main() -> Result<(), Error> {
     info!(
         %bucket,
         max_iterations,
-        cursor_id = CURSOR_ID,
+        cursor_id = LIVE_CURSOR_ID,
         "prices-ledger-processor cold start ready"
     );
 
@@ -165,33 +154,10 @@ async fn main() -> Result<(), Error> {
             .with_time_budget(RUN_TIME_BUDGET),
     );
 
-    // CloudWatch client for `ClickHouseWriteLatencyMs` (task 0125). Built once
-    // at cold start; the publish itself is best-effort per invocation and runs
-    // only after the cursor commit, so a CloudWatch failure never redelivers a
-    // doorbell.
-    //
-    // Bounded on purpose: the publish is best-effort, but without a timeout a
-    // stalled CloudWatch endpoint would hold the invocation open until the
-    // 60 s Lambda limit — and with reserved concurrency 1 that is ingestion
-    // lag, not a dropped metric. Worst case with these numbers is ~6 s
-    // (2 attempts x 3 s), well inside the ~5 s ledger cadence's slack.
-    //
-    // The bounds live on the CloudWatch client's own config, not on the shared
-    // `aws_cfg`, so they never apply to the S3 ledger downloads or to
-    // credential resolution.
-    let cw_conf = aws_sdk_cloudwatch::config::Builder::from(&aws_cfg)
-        .timeout_config(
-            aws_sdk_cloudwatch::config::timeout::TimeoutConfig::builder()
-                .connect_timeout(std::time::Duration::from_secs(1))
-                .operation_attempt_timeout(std::time::Duration::from_secs(3))
-                .operation_timeout(std::time::Duration::from_secs(6))
-                .build(),
-        )
-        .retry_config(
-            aws_sdk_cloudwatch::config::retry::RetryConfig::standard().with_max_attempts(2),
-        )
-        .build();
-    let cw = Arc::new(aws_sdk_cloudwatch::Client::from_conf(cw_conf));
+    // Built once at cold start; the publish itself is best-effort per
+    // invocation and runs only after the cursor commit, so a CloudWatch failure
+    // never redelivers a doorbell.
+    let cw = Arc::new(metrics::cloudwatch_client(&aws_cfg));
     let env_name = Arc::new(std::env::var(ENV_NAME).unwrap_or_else(|_| {
         // Every datapoint would land on `Environment=unknown`, a dimension no
         // widget or alarm reads. Loud, but not fatal: ingestion must not stop
@@ -254,44 +220,12 @@ async fn handler(
                     "doorbell processed"
                 );
 
-                // Task 0125 — publish the candle-write latency. This sits in the
-                // `Ok` arm ON PURPOSE: reaching it means `reconcile` already
-                // committed the cursor, so the rows are durable and nothing here
-                // can reach the `Err` arm below, which is the sole path that
-                // pushes a `BatchItemFailure`. Best-effort: a CloudWatch failure
-                // is a warning, never a redelivered doorbell.
-                let mut m = metrics::write_latency_metrics(stats.ch_write);
-                // Task 0282 — the forced-progress escape hatch is the one path
-                // that re-creates the loss this fix exists to prevent, and it is
-                // invisible from outside: the doorbell is consumed successfully,
-                // the queue drains, and the partial candle looks plausible. Ride
-                // along on the same PutMetricData so an alarm can see it.
-                m.extend(metrics::forced_partial_flush_metrics(
-                    stats.forced_partial_flush,
-                ));
-                // Task 0291 — trades dropped because their pool is missing from
-                // `prices.pool_registry`. Silent otherwise: the run succeeds.
-                m.extend(metrics::unregistered_pool_event_metrics(
-                    stats.unregistered_pool_events.values().sum(),
-                ));
-                // Task 0242 — trades skipped on a SAC no proof resolved.
-                m.extend(metrics::sac_unproven_metrics(stats.sac_unproven_skipped));
-                // Task 0242 — this container runs without BE's `is_sac` set.
-                m.extend(metrics::sac_candidates_unavailable_metrics(
-                    !sac_candidates_loaded,
-                ));
-                // Task 0329 — trades dropped because a token's decimals did not
-                // resolve. Silent otherwise: the run succeeds without them.
-                m.extend(metrics::trades_missing_decimals_metrics(
-                    stats.trades_missing_decimals,
-                ));
-                // Task 0366 — files this run read from the public lake, and
-                // its lake failures when it did not move.
-                m.extend(metrics::lake_fallback_read_metrics(lake_run.reads()));
-                m.extend(metrics::lake_gap_metrics(
-                    lake_run.gaps(),
-                    stats.end_cursor != stats.start_cursor,
-                ));
+                // This sits in the `Ok` arm ON PURPOSE: reaching it means
+                // `reconcile` already committed the cursor, so the rows are
+                // durable and nothing here can reach the `Err` arm below, which
+                // is the sole path that pushes a `BatchItemFailure`. Best-effort:
+                // a CloudWatch failure is a warning, never a redelivered doorbell.
+                let m = metrics::run_metrics(&stats, &lake_run, sac_candidates_loaded);
                 if let Err(e) = metrics::publish(&cw, &env_name, &m).await {
                     warn!(error = %e, "cloudwatch metric publish failed (non-fatal)");
                 }
