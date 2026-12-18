@@ -104,7 +104,8 @@ ClickHouse on the same disk, and after the move the processor.
   threshold. ClickHouse shares the disk, so the write fails anyway.
 - More frequent than a down store is a store that answers while Galexie does
   not write. That is a 404 too, and the fallback works at once.
-- How late the lake is behind the tip has not been measured.
+- The lake is 3-5 s behind the tip, at most 8 s (measured 2026-12-18,
+  `G-alarms-on-the-box.md`).
 
 ## Why two minutes
 

@@ -82,7 +82,8 @@ Before it:
 Then:
 
 1. Galexie moves to the box store.
-2. Disable the Lambda's SQS event source mapping.
+2. Once the queue is empty, disable the Lambda's SQS event source mapping. A
+   doorbell left in it fires `ledger-processor-lag`.
 3. Wait out the function timeout (60 s): disabling the mapping does not stop
    an invocation in flight. Only then is "never both at once" true.
 4. Start the service; it continues from the ClickHouse cursor.
@@ -94,21 +95,11 @@ _Rollback:_ stop the service, enable the schedule. The Lambda reads the lake
 
 ### Alarms at the cutover
 
-These read Lambda or SQS metrics, not `Prices/Ingest`:
-
-| Alarm | Reads | At the cutover |
-| --- | --- | --- |
-| `ledger-processor-lag` | AWS/SQS | goes silent |
-| `ledger-processor-errors` | AWS/Lambda | goes silent |
-| `ledger-processor-dlq` and its rungs | AWS/SQS | goes silent |
-| `ledger-processor-no-invocations` | AWS/Lambda | fires |
-
-The service has no liveness alarm of its own. Before 1e, each row gets a
-replacement on a metric the service publishes, or a recorded reason to go.
-Not designed yet.
+`G-alarms-on-the-box.md` (proposed): two alarms on metrics the processor sends
+itself replace the five that read Lambda and SQS.
 
 ## 1f. Retire the Lambda path
 
 After a week without rollback, with Step 3b: the function, the
 `prices-ingest` queue and its subscription, the temporary schedule, and the
-alarms of the table above. The explorer's 0696 waits for this.
+old alarms (`G-alarms-on-the-box.md`). The explorer's 0696 waits for this.
