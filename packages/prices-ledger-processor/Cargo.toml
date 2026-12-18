@@ -28,8 +28,10 @@ path = "src/bin/cli.rs"
 default = []
 # Remote ClickHouse over mTLS via the task-0052 prices-clickhouse::mtls client.
 aws-mtls = ["prices-clickhouse/aws-mtls"]
-# Full Lambda: SQS doorbell runtime + S3 object fetch + the mTLS sink.
-lambda = ["aws-mtls", "dep:lambda_runtime", "dep:aws_lambda_events", "dep:aws-sdk-s3", "dep:aws-config", "dep:aws-sdk-cloudwatch"]
+# S3 object fetch and the CloudWatch publish: what `serve` and the Lambda share.
+aws = ["dep:aws-sdk-s3", "dep:aws-config", "dep:aws-sdk-cloudwatch"]
+# Full Lambda: SQS doorbell runtime + `aws` + the mTLS sink.
+lambda = ["aws", "aws-mtls", "dep:lambda_runtime", "dep:aws_lambda_events"]
 
 [dependencies]
 prices-ingest-core = { path = "../prices-ingest-core" }

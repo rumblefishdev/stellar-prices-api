@@ -15,6 +15,10 @@ use clickhouse::Client;
 
 use super::{Cursor, CursorError};
 
+/// The live processor's row in `prices.ingest_cursor`. One for the Lambda and
+/// `serve` (task 0367): the cutover and its rollback continue from it.
+pub const LIVE_CURSOR_ID: &str = "ledger-processor";
+
 /// Cursor persisted to `prices.ingest_cursor`, keyed by a logical consumer `id`.
 pub struct ClickHouseCursor {
     client: Client,

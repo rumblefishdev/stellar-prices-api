@@ -78,6 +78,13 @@ use crate::metrics::WriteLatency;
 use crate::object_fetcher::{FetchError, ObjectFetcher};
 use crate::sink::{CandleSink, SinkError};
 
+/// The live processor's time budget, for [`Reconciler::with_time_budget`]: past
+/// it a run ends at its last whole minute, never before one (task 0366). A third
+/// of the 60 s limit on one run (the Lambda's timeout, `serve`'s own), leaving
+/// room for one more read, the writes and the metric publish: a run commits its
+/// cursor only at its end, so one that outlives the limit saves nothing.
+pub const RUN_TIME_BUDGET: Duration = Duration::from_secs(20);
+
 #[derive(Debug, thiserror::Error)]
 pub enum ReconcileError {
     #[error("cursor error: {0}")]

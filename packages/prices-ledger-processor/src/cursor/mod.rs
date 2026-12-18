@@ -6,7 +6,7 @@ use std::future::Future;
 pub mod ch;
 pub mod stub_file;
 
-pub use ch::ClickHouseCursor;
+pub use ch::{ClickHouseCursor, LIVE_CURSOR_ID};
 pub use stub_file::StubFileCursor;
 
 #[derive(Debug, thiserror::Error)]

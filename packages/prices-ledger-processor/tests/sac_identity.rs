@@ -198,7 +198,8 @@ fn the_lambda_cold_start_arms_the_sac_candidates() {
     );
     let sink = include_str!("../src/sink/mod.rs");
     assert!(sink.contains("Ok(arm_sac_candidates(registry?, sac_contracts))"));
-    assert!(main.contains("sac_candidates_unavailable_metrics("));
+    assert!(main.contains("run_metrics(&stats, &lake_run, sac_candidates_loaded)"));
+    assert!(include_str!("../src/metrics.rs").contains("sac_candidates_unavailable_metrics(!sac_"));
 }
 
 /// Review of 0242 (PC3 reversed): an unreadable `is_sac` set does not stop

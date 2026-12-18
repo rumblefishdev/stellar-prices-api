@@ -11,7 +11,7 @@
 //! backfill uses, so live and backfill rows are identical (same identities and
 //! so `asset_id`s, SAC collapse, orientation, `Decimal`/`version`). This crate owns
 //! only the *transport* seams:
-//! - [`object_fetcher`] — local-disk (fixtures/tests) vs S3 (`lambda` feature).
+//! - [`object_fetcher`] — local-disk (fixtures/tests) vs S3 (`aws` feature).
 //! - [`cursor`] — the ledger-sequence checkpoint.
 //! - [`sink`] — the ClickHouse writer (plaintext local vs `aws-mtls` remote).
 //! - [`metrics`] — the `ClickHouseWriteLatencyMs` emission (task 0125).
