@@ -2,7 +2,7 @@
 id: "0367"
 title: "FEATURE: the ledger processor runs without the explorer's bucket"
 type: FEATURE
-status: backlog
+status: active
 related_adr: ["0007"]
 related_tasks: ["0366", "0365"]
 tags: ["ledger-processor", "galexie", "s3", "lake", "effort-medium", "priority-medium"]
@@ -31,6 +31,12 @@ history:
       store. The review's findings are in: a rollback that can start the
       Lambda, Step 3 split, the alarms, the release path. Converted to a
       directory.
+  - date: 2026-12-18
+    status: active
+    who: stkrolikiewicz
+    note: >
+      Activated for Step 2 and Step 3a, on the Lambda. 1a-1f and 3b follow
+      after this PR merges.
 ---
 
 # The ledger processor runs without the explorer's bucket
