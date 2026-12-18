@@ -45,9 +45,14 @@ turned into a `4xx`, and so never charged for.
 | `X402_PAY_TO`          | unset: no paid routes                      | the Stellar account that is paid; the service holds no key for it        |
 | `X402_NETWORK`         | `stellar:testnet`                          | the network the USDC is paid on; on testnet the routes sell a sandbox    |
 | `X402_FACILITATOR_URL` | `https://x402-facilitator.sorobanscan.com` | asked on the first paid-route request, never at cold start               |
+| `X402_API_KEY`         | unset: no key is sent                      | the facilitator's API key, sent with a payment; a secret, not set by CDK |
 | `X402_PRICE_USD`       | `0.001`                                    | one `price` request                                                      |
 | `X402_PRICE_HEAVY_USD` | `0.005`                                    | one `ohlcv` or `batch` request                                           |
 | `X402_SANDBOX_ASSETS`  | `native` and canonical USDC                | the assets sold while payments are in testnet USDC, separated by commas |
+
+On the Lambda no secret value is an environment variable: CDK sets `X402_API_KEY_SECRET_NAME`
+instead, the name of the Secrets Manager secret whose text is the key, read at cold start. If it
+cannot be read, a warning is logged and payments go without a key.
 
 Locally, with no ClickHouse needed to see the terms:
 
