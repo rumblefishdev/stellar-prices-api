@@ -63,13 +63,13 @@ a deployment into a fresh AWS account. In short:
 1. **Platform first.** Deploy the Soroban Block Explorer platform by following
    its own fresh-account runbook. That covers the AWS stacks and the Hetzner
    ClickHouse machine (ordered by hand, then configured with Ansible). The
-   platform publishes the five `/platform/<env>/*` SSM parameters this app
+   platform publishes the three `/platform/<env>/*` SSM parameters this app
    reads.
 2. **Tenant on the ClickHouse server.** Issue the two service certificates
    (CNs `prices-ingestion-<env>` and `prices-api-<env>`) and map them to
    `prices_writer` and `prices_reader`. Then apply the `prices` schema.
 3. **Secrets and seeds.** Upload the two mTLS bundles and the Discord OAuth
-   bundle to Secrets Manager, and seed three SSM parameters.
+   bundle to Secrets Manager, and seed five SSM parameters.
 4. **`cdk deploy`.** Run `npm run infra:bootstrap`, then
    `npm run infra:deploy:production`.
 

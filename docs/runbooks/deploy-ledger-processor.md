@@ -60,6 +60,11 @@ cd infra && make deploy-production-eventbridge   # builds the Lambdas first
   `deploy-production.yml`, so this runbook is for a hand deploy of that tip
   only. The make targets refuse any other checkout (task 0343, see
   [Deploying by hand](../../infra/README.md#deploying-by-hand)).
+- `/prices/production/ch-domain` and `/prices/production/stellar-network-passphrase`
+  exist. Created once, by hand, before the first release that reads them
+  (task 0367): commands in [SSM seeds](../../infra/README.md#5-ssm-seeds).
+  Without them the deploy fails when CloudFormation creates the change set.
+  Preflight checks them.
 - `export AWS_PROFILE=soroban-admin` — the shared account profile.
 - `export AWS_REGION=eu-central-1`.
 - Node per the repo `.nvmrc`.
@@ -85,6 +90,8 @@ git fetch origin && git checkout --detach origin/deploy/production
 git log --oneline -1                       # confirm the build you intend to ship
 
 aws sts get-caller-identity --query '[Account,Arn]' --output text
+aws ssm get-parameters --names /prices/production/ch-domain \
+    /prices/production/stellar-network-passphrase --query InvalidParameters   # []
 command -v cargo-lambda >/dev/null || pip3 install cargo-lambda
 
 npm run xdr:verify-protocol-gap          # are we behind mainnet's protocol?
