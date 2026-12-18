@@ -1,5 +1,5 @@
 ---
-title: 'The processor moves to the box: what is agreed, what is proposed, and why'
+title: 'The processor moves to the box: what is agreed, and why'
 type: synthesis
 status: developing
 tags: [ledger-processor, galexie, hetzner, lake]
@@ -11,6 +11,10 @@ history:
     status: developing
     who: stkrolikiewicz
     note: 'After the review of #460: agreed and proposed are kept apart.'
+  - date: 2026-12-18
+    status: developing
+    who: stkrolikiewicz
+    note: 'Oskar accepted the three points proposed for 1a: agreed 9-11.'
 ---
 
 # The processor moves to the box
@@ -40,20 +44,19 @@ history:
    `deploy-production.yml` builds and pushes the image, the explorer's Ansible
    role pins its digest.
 
-## Proposed for 1a, not agreed
+The review asked 1a to say the next three. They were proposed here and
+Oskar accepted them afterwards (recorded 2026-12-18).
 
-The review asked 1a to say these. They are a proposal until reviewed.
-
-- **The primary client's time limits:** the lake client's, 1 s to connect,
-  3 s an attempt, 6 s a call, 2 attempts, and 8 s for a whole read with its
-  body. Today `S3Fetcher::new` takes the SDK's defaults, with no limit on a
-  call.
-- **Once the store counts as a miss:** a run asks the store for its first key
-  only. No answer again, and the rest of that run reads the lake without
-  asking; a success or a 404 ends the state. Asking for every key would cost
-  up to 8 s a key.
-- **The clock is in memory.** A restart of the service starts it again, so a
-  store that is down gets two more minutes. Not worth a table.
+9. **The primary client's time limits** are the lake client's: 1 s to
+   connect, 3 s an attempt, 6 s a call, 2 attempts, and 8 s for a whole read
+   with its body. Today `S3Fetcher::new` takes the SDK's defaults, with no
+   limit on a call.
+10. **Once the store counts as a miss,** a run asks the store for its first
+    key only. No answer again, and the rest of that run reads the lake
+    without asking; a success or a 404 ends the state. Asking for every key
+    would cost up to 8 s a key.
+11. **The clock is in memory.** A restart of the service starts it again, so
+    a store that is down gets two more minutes. Not worth a table.
 
 ## Not chosen
 

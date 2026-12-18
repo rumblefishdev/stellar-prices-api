@@ -76,8 +76,8 @@ store (versitygw) with the public lake as its fallback, in the same window as
 Galexie (the explorer's cutover step 3). On the box it never reads the
 explorer's bucket. The image is private on GHCR; the service has its own IAM
 user. A store that does not answer for two minutes is a miss. Reasons, what
-was not chosen, and what is proposed but not yet agreed:
-`notes/S-processor-on-the-box.md`.
+was not chosen, and the details agreed for 1a (client limits, the store
+asked once a run, the clock in memory): `notes/S-processor-on-the-box.md`.
 
 **Depends on the explorer:** its 0691 (Galexie to the box store) and 0694 (the
 Ansible role that runs our container). Its 0696 (retire AWS ingestion) waits

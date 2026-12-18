@@ -27,7 +27,7 @@ history:
 - The box store as primary, through an S3 endpoint from the environment;
   ClickHouse over plain HTTP (`ClickHouseSink::plaintext`).
 - The two-minute rule and what resets it (`S-processor-on-the-box.md`,
-  agreed 5; the client's limits and the rest are proposed there).
+  agreed 5, with the client's limits and the rest in agreed 9-11).
 - From the review of the explorer's `serve` (#814), what a service needs that
   the Lambda got for free:
   - a time limit on each run and on each metric send;
