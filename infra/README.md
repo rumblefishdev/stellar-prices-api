@@ -552,11 +552,11 @@ namespaces but `Put`/`Delete` only under `/prices/*`.
 
 ### Inputs — `/platform/{env}/...` (the platform publishes, prices-api reads at deploy)
 
-| Key                                               | Value                                           |
-| ------------------------------------------------- | ----------------------------------------------- |
-| `/platform/{env}/ledger-events-topic-arn`         | SNS topic fed by new ledger files               |
-| `/platform/{env}/stellar-ledger-data-bucket-name` | ledger bucket (read-only IAM grant)             |
-| `/platform/{env}/stellar-ledger-data-bucket-arn`  | same bucket, ARN form                           |
+| Key                                               | Value                               |
+| ------------------------------------------------- | ----------------------------------- |
+| `/platform/{env}/ledger-events-topic-arn`         | SNS topic fed by new ledger files   |
+| `/platform/{env}/stellar-ledger-data-bucket-name` | ledger bucket (read-only IAM grant) |
+| `/platform/{env}/stellar-ledger-data-bucket-arn`  | same bucket, ARN form               |
 
 ### Operator seeds — `/prices/{env}/...` (never created by CDK)
 
