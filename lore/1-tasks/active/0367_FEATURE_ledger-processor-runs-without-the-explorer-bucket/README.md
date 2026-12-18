@@ -119,9 +119,9 @@ Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. With the schedule of
 
 ## Acceptance Criteria
 
-- [ ] **Step 2.** With the bucket gone, a run reads from the lake instead of
+- [x] **Step 2.** With the bucket gone, a run reads from the lake instead of
       failing (test).
-- [ ] **3a.** No template reads `ch-domain` or the passphrase from
+- [x] **3a.** No template reads `ch-domain` or the passphrase from
       `/platform/{env}/*` (checked on `infra/cdk.out`).
 - [ ] **1a.** A store that answers 403, 5xx or not at all fails the run; after
       two minutes of that the lake is read. A success or a 404 resets the
@@ -144,4 +144,26 @@ Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. With the schedule of
 - [ ] ADR 0007 § Amendment (2026-12-15) updated: the bucket is no longer
       needed.
 - [ ] The deploy path of the service is in our deploy docs.
-- [ ] The explorer's 0696 says it waits for our 1f.
+- [x] The explorer's 0696 says it waits for our 1f.
+
+## Step 2 and Step 3a, as built (2026-12-18)
+
+- **Step 2.** `S3Fetcher` maps the `NoSuchBucket` code to `Ok(None)`;
+  `GetObjectError` has no variant for it. Real S3 answers 404 `NoSuchBucket`
+  for a missing bucket, signed or anonymous (checked with curl and
+  `soroban-admin`). Without the change the fetch fails with
+  `unhandled error (NoSuchBucket)`.
+- **Test:** `a_deleted_bucket_is_a_miss_and_the_lake_is_read` in
+  `tests/public_lake_it.rs`, against real S3 and the real lake. The bucket is
+  named `xn--…`, a prefix S3 refuses to create, so it never exists. It is a
+  NET test, like 0366's lake test: CI's `cargo test --workspace` builds no
+  `lambda` feature, so an offline S3 test would not run there either. 1a, which
+  reworks this fetcher, needs offline S3 tests anyway (403, 5xx, timeouts).
+- **3a.** `/prices/{env}/ch-domain` (Compute and EventBridge) and
+  `/prices/{env}/stellar-network-passphrase` (Compute), the leaf names of the
+  `/platform` ones. Synth: three `/platform` reads remain, all in Compute
+  (bucket name, bucket ARN, topic ARN).
+- **Release step:** `infra/README.md` § A release gains a step before the
+  merge, creating any seed a release reads for the first time; §5 seeds both;
+  the ledger-processor runbook checks them in preflight. The release that
+  carries this change needs both parameters in production first.

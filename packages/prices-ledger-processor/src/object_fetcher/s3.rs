@@ -1,14 +1,17 @@
 //! S3-backed [`ObjectFetcher`] — the production fetch path.
 //!
 //! Reads Galexie `*.xdr.zst` objects from BE's `stellar-ledger-data` bucket by
-//! their derived key. A `NoSuchKey` is mapped to `Ok(None)` (a gap → the
-//! reconcile loop stops cleanly), every other S3 error to `Err`. Bucket name
-//! arrives via env var (CDK injects it from `/platform/{env}/…` SSM at deploy).
+//! their derived key. A `NoSuchKey` or `NoSuchBucket` is mapped to `Ok(None)`
+//! (a gap → the reconcile loop stops cleanly, or `FallbackFetcher` asks the
+//! lake), every other S3 error to `Err`. Bucket name arrives via env var (CDK
+//! injects it from `/platform/{env}/…` SSM at deploy).
 //!
 //! [`S3Fetcher::public_lake`] reads the same keys from SDF's public data lake
 //! (task 0366), the fallback behind BE's bucket.
 
 use aws_sdk_s3::Client;
+use aws_sdk_s3::error::ProvideErrorMetadata;
+use tracing::warn;
 
 use super::{FetchError, ObjectFetcher};
 use crate::galexie_key::{PUBLIC_LAKE_PREFIX, object_key};
@@ -90,6 +93,13 @@ impl ObjectFetcher for S3Fetcher {
             Err(err) => {
                 let svc = err.into_service_error();
                 if svc.is_no_such_key() {
+                    Ok(None)
+                } else if svc.code() == Some("NoSuchBucket") {
+                    // A deleted bucket is a miss too (task 0367): the explorer
+                    // retires its bucket, and the lake is asked only on a miss.
+                    // Logged, because a wrong bucket name looks the same.
+                    // `GetObjectError` has no variant for it, so match the code.
+                    warn!(bucket = %self.bucket, key = %object, "bucket does not exist; read as a miss");
                     Ok(None)
                 } else {
                     Err(FetchError::Backend {

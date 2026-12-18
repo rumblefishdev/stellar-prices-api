@@ -94,14 +94,16 @@ const API_HANDLER_ASSET_DIR =
  * decision (§C.1): BE moves the bucket notification to an SNS topic
  * and publishes its ARN here for prices-api to subscribe to. Topic
  * ownership + the cross-team handshake is tracked by task 0050.
+ *
+ * Only the bucket and the topic are read here; they go with the Lambda's
+ * S3 path (task 0367, Step 3b). `ch-domain` and the network passphrase
+ * come from our own `/prices/{env}/*` (Step 3a), below.
  */
 function platformSsmKeys(envName: string) {
   const base = `/platform/${envName}`;
   return {
     ledgerBucketName: `${base}/stellar-ledger-data-bucket-name`,
     ledgerBucketArn: `${base}/stellar-ledger-data-bucket-arn`,
-    chDomain: `${base}/ch-domain`,
-    networkPassphrase: `${base}/stellar-network-passphrase`,
     ledgerEventsTopicArn: `${base}/ledger-events-topic-arn`,
   };
 }
@@ -289,14 +291,6 @@ export class ComputeStack extends cdk.Stack {
       this,
       keys.ledgerBucketArn,
     );
-    const chDomain = ssm.StringParameter.valueForStringParameter(
-      this,
-      keys.chDomain,
-    );
-    const networkPassphrase = ssm.StringParameter.valueForStringParameter(
-      this,
-      keys.networkPassphrase,
-    );
     const ledgerEventsTopicArn = ssm.StringParameter.valueForStringParameter(
       this,
       keys.ledgerEventsTopicArn,
@@ -312,6 +306,18 @@ export class ComputeStack extends cdk.Stack {
     const initialCursor = ssm.StringParameter.valueForStringParameter(
       this,
       `/prices/${envName}/ledger-processor/initial-cursor`,
+    );
+    // ClickHouse host and network passphrase, seeded by the operator like
+    // `initial-cursor` (infra/README.md §5). Read from our namespace, not the
+    // explorer's `/platform/{env}/*`, which it retires with its AWS ingestion
+    // (task 0367, Step 3a). EventBridge reads the same `ch-domain`.
+    const chDomain = ssm.StringParameter.valueForStringParameter(
+      this,
+      `/prices/${envName}/ch-domain`,
+    );
+    const networkPassphrase = ssm.StringParameter.valueForStringParameter(
+      this,
+      `/prices/${envName}/stellar-network-passphrase`,
     );
 
     // ---------------------------------------------------------------

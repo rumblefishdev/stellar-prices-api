@@ -276,10 +276,10 @@ export class EventBridgeStack extends cdk.Stack {
     // nothing else. It read BE's ledger bucket only for the ledger scan, which
     // task 0256 removed, so it holds no S3 grant.
     // -----------------------------------------------------------------
-    const base = `/platform/${env}`;
+    // Seeded by the operator (infra/README.md §5), as in Compute (task 0367).
     const chDomain = ssm.StringParameter.valueForStringParameter(
       this,
-      `${base}/ch-domain`,
+      `/prices/${env}/ch-domain`,
     );
 
     // Writes prices.assets → the same `ingestion`-class mTLS identity the
