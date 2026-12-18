@@ -8,15 +8,17 @@ pub mod fallback;
 pub mod local_disk;
 #[cfg(feature = "aws")]
 pub mod s3;
+pub mod two_minute_rule;
 
 pub use fallback::{FallbackFetcher, LakeRun};
 pub use local_disk::LocalDiskFetcher;
 #[cfg(feature = "aws")]
-pub use s3::S3Fetcher;
+pub use s3::{S3Fetcher, Store};
+pub use two_minute_rule::TwoMinuteRule;
 
 /// One read, body included: of the public lake (task 0366) and of the box
-/// store (task 0367). A file is up to ~400 KB (median ~150–210 KB); the S3
-/// clients' own timeouts end at the headers (6 s).
+/// store (task 0367). A file is ~180 KB (p99 ~400 KB, 713 KB at most over 26
+/// hours); the S3 clients' own timeouts end at the headers (6 s).
 pub const READ_TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Debug, thiserror::Error)]

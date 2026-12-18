@@ -16,7 +16,7 @@
 //! minute ends.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use tracing::warn;
@@ -29,12 +29,24 @@ use super::{FetchError, ObjectFetcher};
 pub struct LakeRun {
     reads: AtomicU64,
     gaps: AtomicU64,
+    /// Set by [`TwoMinuteRule`](super::TwoMinuteRule): the rest of this run
+    /// does not ask the first source.
+    lake_only: AtomicBool,
 }
 
 impl LakeRun {
     pub fn start(&self) {
         self.reads.store(0, Ordering::Relaxed);
         self.gaps.store(0, Ordering::Relaxed);
+        self.lake_only.store(false, Ordering::Relaxed);
+    }
+
+    pub(super) fn set_lake_only(&self) {
+        self.lake_only.store(true, Ordering::Relaxed);
+    }
+
+    pub(super) fn lake_only(&self) -> bool {
+        self.lake_only.load(Ordering::Relaxed)
     }
 
     /// Objects the second source served in this run (`LakeFallbackReads`).

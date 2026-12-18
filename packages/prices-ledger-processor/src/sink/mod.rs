@@ -54,6 +54,15 @@ pub fn arm_sac_candidates(
     }
 }
 
+/// What the live processor reads from ClickHouse at a cold start, its cursor
+/// apart.
+pub struct ColdStart {
+    pub assets: AssetRegistry,
+    /// Whether BE's `is_sac` set was read; see [`arm_sac_candidates`].
+    pub sac_candidates_loaded: bool,
+    pub pools: Registries,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SinkError {
     #[error("sink write failed: {0}")]
@@ -105,7 +114,8 @@ pub trait CandleSink {
 
 /// ClickHouse sink backed by the shared [`OhlcvWriter`]. Works against either a
 /// plaintext local client or the mTLS remote client — both are a
-/// `clickhouse::Client`.
+/// `clickhouse::Client`. Cheap to clone, like the client.
+#[derive(Clone)]
 pub struct ClickHouseSink {
     writer: OhlcvWriter,
 }
@@ -116,6 +126,18 @@ impl ClickHouseSink {
     pub fn plaintext(url: &str) -> Self {
         Self {
             writer: OhlcvWriter::plaintext(url),
+        }
+    }
+
+    /// [`plaintext`](Self::plaintext) with a login: `serve` on the box (task
+    /// 0367), on ClickHouse's own network.
+    pub fn plaintext_as(url: &str, user: &str, password: &str) -> Self {
+        let client = clickhouse::Client::default()
+            .with_url(url)
+            .with_user(user)
+            .with_password(password);
+        Self {
+            writer: OhlcvWriter::new(prices_clickhouse::with_readable_errors(client)),
         }
     }
 
@@ -182,6 +204,18 @@ impl ClickHouseSink {
         let (registry, sac_contracts) =
             tokio::join!(self.load_registry(), self.load_sac_contracts());
         Ok(arm_sac_candidates(registry?, sac_contracts))
+    }
+
+    /// Both registries, the two reads joined.
+    pub async fn load_cold_start(&self) -> Result<ColdStart, SinkError> {
+        let (registry, pools) =
+            tokio::join!(self.load_ingest_registry(), self.load_pool_registry());
+        let (assets, sac_candidates_loaded) = registry?;
+        Ok(ColdStart {
+            assets,
+            sac_candidates_loaded,
+            pools: pools?,
+        })
     }
 
     /// Preload the discovered AMM pool registry from `prices.pool_registry` so the

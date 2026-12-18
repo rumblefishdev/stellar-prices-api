@@ -18,6 +18,12 @@ name = "prices-ledger-processor"
 path = "src/main.rs"
 required-features = ["lambda"]
 
+# The same reconcile as a long-running service on the box (task 0367).
+[[bin]]
+name = "serve"
+path = "src/bin/serve.rs"
+required-features = ["aws"]
+
 # Local fixture runner — drives the same reconcile loop against local-disk
 # fixtures and a local (plaintext) ClickHouse. Always builds.
 [[bin]]
@@ -55,6 +61,8 @@ aws-config = { workspace = true, optional = true }
 aws-sdk-cloudwatch = { workspace = true, optional = true }
 
 [dev-dependencies]
+# Paused time, for the waits and clocks of `serve` (task 0367).
+tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
 extractors-core = { path = "../extractors-core" }
 # `tests/reconcile_drain.rs` re-encodes a fixture ledger under new sequence

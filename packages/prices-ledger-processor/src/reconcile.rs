@@ -237,8 +237,17 @@ where
         self
     }
 
-    /// One reconcile run for a LONG-RUNNING caller (the Lambda). Minutes the
-    /// run did not see the end of are held back for the next run.
+    /// Replace what a cold start loaded with a fresh load (task 0367): `serve`
+    /// runs for weeks, where the Lambda starts cold every ~2 h. Between runs
+    /// only. Nothing is lost with the old state: whatever it had not written yet
+    /// comes from ledgers the cursor has not passed, so the next run learns it
+    /// again.
+    pub async fn refresh(&self, assets: AssetRegistry, registries: Registries) {
+        *self.state.lock().await = initial_state(assets, registries);
+    }
+
+    /// One reconcile run for a LONG-RUNNING caller (the Lambda, `serve`).
+    /// Minutes the run did not see the end of are held back for the next run.
     pub async fn run(&self, max_iterations: usize) -> Result<RunStats, ReconcileError> {
         self.run_inner(max_iterations, false).await
     }
