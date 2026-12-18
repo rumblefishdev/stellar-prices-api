@@ -144,7 +144,7 @@ Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. With the schedule of
 - [ ] ADR 0007 § Amendment (2026-12-15) updated: the bucket is no longer
       needed.
 - [ ] The deploy path of the service is in our deploy docs.
-- [ ] The explorer's 0696 says it waits for our 1f.
+- [x] The explorer's 0696 says it waits for our 1f.
 
 ## Step 2 and Step 3a, as built (2026-12-18)
 
