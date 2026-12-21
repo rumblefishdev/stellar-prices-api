@@ -5,7 +5,7 @@ type: FEATURE
 status: active
 assignee: okarcz
 related_adr: []
-related_tasks: ["0360", "0290", "0370"]
+related_tasks: ["0360", "0290", "0370", "0371", "0372"]
 tags: [layer-indexing, priority-low, effort-medium, amm, ingestion, coverage-sweep]
 links:
   - "../active/0360_BUG_coverage-sweep-three-new-emitters-since-2026-12-07.md"
@@ -32,6 +32,15 @@ history:
     note: >
       Scoped by the operator: 2-coin pools only, no schema change. n-coin
       support and the history fill go to the research task 0370.
+  - date: 2026-12-21
+    status: active
+    who: okarcz
+    note: >
+      Review of #469 (Adam, Stan) applied in 6512eecd. Operator's decisions:
+      Curve deploys only from Curve's factory and never over a registered
+      pool, with the all-arms check in 0372; the silent drop of a registered
+      pool's odd-shaped exchange deferred to 0370; the 3-coin wasm's `until`
+      moved to 0370 in #466 instead of here.
 ---
 
 # Index the Curve StableSwap venue
@@ -130,7 +139,9 @@ oracle rates).
 - **2-coin pools only, no schema change.** Curve 2-coin pools use
   `token0`/`token1` (coin 0, coin 1 in the pool's order). The 3-coin pool
   `CCCIPCJD…` stays unindexed: its wasm `4cbbec8e…` stays on the coverage
-  allow-list, `until` moved from 0369 to [[0370]] in this task's PR.
+  allow-list, `until` moved from 0369 to [[0370]] (done in [[0360]]'s
+  #466, on review, by the operator's decision; this task's PR only removes
+  the 2-coin `a14b7606…` entry).
 - **History is not filled here.** How Curve's history is filled (a targeted
   backfill or the 0286 re-ingest) is decided in [[0370]], with n-coin
   support.
@@ -148,32 +159,44 @@ oracle rates).
 - Remove the `a14b7606…` `[[wasm]]` entry from `allowlist.toml`; point the
   `4cbbec8e…` entry's `until` at 0370.
 
-## Implementation notes (2026-12-21, draft PR #469)
+## Implementation notes (2026-12-21, PR #469)
 
-Branch `feat/0369_index-the-curve-stableswap-venue`, commit `4de57b82`:
+Branch `feat/0369_index-the-curve-stableswap-venue`, commits `4de57b82`
+and `6512eecd` (review):
 
 - `packages/curve-extractor` (new): `is_two_coin_exchange` (the one
   predicate dispatch and every gap sensor use), `two_coin_pool_from_deploy`,
-  `CurveExchangeExtractor`, real-row `test_fixtures`.
+  `CurveExchangeExtractor`, `MAINNET_FACTORY`, `test_fixtures` (shaped
+  like production's rows, behind the `test-fixtures` feature as Phoenix's).
 - `Venue::Curve` (`"curve"`); `PairRegistries.curve` and `Registries.curve`;
   the dispatch arm; `learn_factory` arm for `plain_pool_deployed`;
   `pair_unresolved`, `unregistered_pool_venue` and the `swaps` gap filter;
   `registry_io` to/load (`token0`/`token1`, blank coins load the venue only).
-- `events-backfill`: `factory_events_sql` reads `plain_pool_deployed`; the
-  dry-run coverage probe counts `exchange`.
+- `events-backfill`: `factory_events_sql` reads `plain_pool_deployed` and the
+  emitter's `contract_id` surrogate; discovery resolves Curve's factory to
+  its id first. The dry-run coverage probe counts `exchange` (so it warns
+  about the 3-coin pool until [[0370]]).
+- `docs/runbooks/seed-pool-registry.md`: a Curve section (range, emitter
+  check, expected `{"curve": 3}`, run up to the release ledger).
+- CI: `curve-extractor` on ci.yml's clippy line and in `.husky/pre-push`.
 - `preroll-amm-reprice.sql` (historical) gains `'curve'` in all 97 filters, as
   0300 did, to keep its pinning test true; `init.sql` comments; the
   `UnregisteredPoolEvents` alarm description (954 of 1,024 characters).
 - Not changed: `tools/scripts/reingest_0286.py` (history is [[0370]]); the
   public API docs, the skill and the portal copy, which list venues and
   already leave out Comet.
-- Waits for #466: drop the `a14b7606…` `[[wasm]]` entry, `4cbbec8e…` until
-  0370.
+- Waits for #466 to merge: drop the `a14b7606…` `[[wasm]]` entry and fix
+  the tests that pin it (`allowlist.rs` count and `until` checks,
+  `curve_pools_are_skipped_by_wasm_until_their_tasks`, and
+  `coverage_sweep_it.rs`'s exchange test, which uses that entry). #469 must
+  not merge before that commit.
 
-Tests: 1,654 workspace unit tests and 101 infra tests pass. Local ClickHouse
-ITs of the touched crates pass except `usd_rate_population_it` (5) and
-`lake_equivalence_it` (needs `LAKE_EQ_*`), which fail the same on `develop`
-without this change.
+Tests: 1,661 workspace unit tests and 101 infra tests pass; both ci.yml
+clippy lines clean. `lake_equivalence_it` needs `LAKE_EQ_*` and was not run
+here. (An earlier note here said `usd_rate_population_it` fails the same on
+`develop`: wrong, a stale local schema; it passes on a fresh one.) Review
+(Adam) ran every real event of the family through this code: 600
+`exchange`, 454 ticks, all matching an independent recomputation, 0 errors.
 
 ### Design decisions
 
@@ -181,12 +204,18 @@ without this change.
 
 1. **2-coin by the event itself.** An `exchange` carries
    `post_state.active_balances`, one per coin; requiring two keeps the 3-coin
-   pool out of every sensor without a registry lookup. Measured 2026-12-21:
-   only Curve pools emit `exchange`.
+   pool out of every sensor without a registry lookup. Two older contracts
+   emit a 2-topic `exchange` (`sold_id`/`bought_id`, ledgers 63.37M–64.23M,
+   likely Curve pre-launch pools); the 4-topic predicate rejects them.
+   Weak spot (review): a REGISTERED pool's `exchange` of another shape is
+   dropped with no count. Deferred to [[0370]] by the operator.
 2. **Own crate, reusing `TokenPair`.** Like Comet's crate; the pair type and
    registry come from `soroswap-extractor`, as SushiSwap's do.
-3. **Matched by shape, no factory address,** like every `learn_factory` arm.
-   `coin_count` and `coins` must both say two.
+3. **Only Curve's factory, never over a registered pool** (changed on
+   review). First matched by shape like every other arm; Stan and Adam
+   showed any contract could then register a pool at any price, or relabel
+   or re-pair a real one. The operator chose the guard here and a check
+   across all arms in [[0372]]. `coin_count` and `coins` must both say two.
 4. **`fee` recorded, `tokens_bought` is the amount out** (already net of the
    fee), so price = bought / sold, what the trader got.
 
@@ -201,10 +230,16 @@ this branch (an older binary skips the `curve` venue; 0300's gate). An older
 live binary loads a `curve` row as an unknown venue and skips it, so writing
 first is safe.
 
-1. On the local machine, from the merged `develop`, dry run:
-   `events-backfill --discover-pools --dry-run --start 65080000 --end <BE max ledger>`.
-   Expect `per_venue` to show `curve: 3` (`CDBO7EYI…`, `CD3P4C5A…`,
-   `CDGKGEF2…`) and no 3-coin pool.
+1. On the prod host, as ClickHouse `default` against `localhost:8123`, with
+   the static musl build of the merged `develop` (the runbook's "Run
+   identity": `events-backfill` has no mTLS options), dry run per
+   `docs/runbooks/seed-pool-registry.md` "Curve StableSwap":
+   `--discover-pools --dry-run --start 65080000 --end <tip>`. Expect
+   `to_write=3 per_venue={"curve": 3}` (`CDBO7EYI…`, `CD3P4C5A…`,
+   `CDGKGEF2…`), no 3-coin pool, no "Curve factory not in
+   soroban_contracts" WARN. Run it as close to the release as possible: a
+   pool deployed after `--end` and before the release is missed (loud:
+   the unregistered-pool alarm).
 2. Same command without `--dry-run`; rerun until `to_write=0`.
 3. Check: `SELECT contract_id, venue, token0, token1 FROM
    prices.pool_registry FINAL WHERE venue = 'curve'` → 3 rows, coins in pool
@@ -221,8 +256,11 @@ History before the release stays unfilled until [[0370]] decides how.
 ## Acceptance Criteria
 
 - [x] Factory identity confirmed and recorded here ("Findings (2026-12-21)")
-- [ ] `exchange` decoded and covered by a fixture test, 2- and 3-coin pools
-- [ ] All factory pools in `pool_registry`; new pools discovered automatically
-- [ ] History repriced from the first pool (ledger 65,444,293)
-- [ ] `[[wasm]]` entries `a14b7606…` and `4cbbec8e…` removed; the sweep reads
-      0 unclassified for them
+- [x] `exchange` decoded and covered by tests on real rows: 2-coin decoded,
+      3-coin ignored end to end (#469)
+- [ ] The three 2-coin factory pools in `pool_registry` (rollout steps 1–3);
+      new 2-coin pools from Curve's factory discovered automatically (#469)
+- [ ] History repriced (deferred to [[0370]]; the family trades from ledger
+      65,080,640, the first 2-coin pool from 65,444,293)
+- [ ] `[[wasm]]` entry `a14b7606…` removed, `4cbbec8e…` kept until 0370
+      (#466); the sweep reads 0 unclassified for the Curve pools

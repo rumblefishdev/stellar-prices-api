@@ -186,6 +186,19 @@ else on chain would be added.
 - 12-21: create the Curve backlog task first (its id is the `until` of the
   two `[[wasm]]` entries), then one PR: six `[[contract]]` entries, the two
   `[[wasm]]` entries, `exchange` in the sweep filter (with its test).
+- Review of #466 (Adam, Stan), applied in 659c862f: the 3-coin Curve wasm's
+  `until` moves to 0370 here (operator's decision), stale "swap/trade" docs
+  and comments now name `exchange`, and each allow-listed row is logged at
+  INFO (`allow-listed swap emitter`, with `top_action`, events, txs).
+- **Re-check (Stan's point, operator's decision):** a `[[contract]]` entry
+  skips a contract whatever it does, so the launchpad `CB3NZHYF…` (if a
+  launched token starts spot trading on its pair DEX) or the order book
+  `CC3UY463…` (if it trades again) would never page. From the release on,
+  read the weekly run's `allow-listed swap emitter` lines for these two;
+  re-check both by 2027-03-31 at the latest, and turn an entry into a venue
+  task if real trading appears. The alarm description at
+  `observability-stack.ts:1731` still says swap/trade: next Observability
+  deploy.
 
 ## Acceptance Criteria
 

@@ -41,6 +41,8 @@ Places found on 2026-12-21:
   `UseCases.tsx:27`; check `Endpoints.tsx` (example keys) too.
 - `docs/prices-api-general-overview.md`: venue lists in §2 and the source
   table; decide whether the overview is kept current or historical.
+- Found in the #469 review: `web/portal/src/quickstart/QuickStart.tsx:417`
+  and the repo `README.md:4-5`.
 
 ## Implementation
 
