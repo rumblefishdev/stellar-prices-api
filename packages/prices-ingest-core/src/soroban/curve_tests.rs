@@ -219,7 +219,13 @@ fn a_curve_pool_row_round_trips() {
     let mut loaded = Registries::new();
     loaded.load_pool_rows(&rows);
     assert_eq!(loaded.venue.get(USDT0_USDC_POOL), Some(&Venue::Curve));
-    assert!(loaded.curve.contains(USDT0_USDC_POOL));
+    // The coins load in the pool's order: a flip would invert every tick, and
+    // near 1.0 nobody would notice (review of #469).
+    let pair = loaded.curve.lookup(USDT0_USDC_POOL).expect("coins loaded");
+    assert_eq!(
+        (pair.token0.as_str(), pair.token1.as_str()),
+        (USDT0_SAC, USDC_SAC)
+    );
     assert!(!loaded.sushiswap.contains(USDT0_USDC_POOL));
 
     let mut blank = rows[0].clone();
@@ -228,4 +234,65 @@ fn a_curve_pool_row_round_trips() {
     partial.load_pool_rows(&[blank]);
     assert_eq!(partial.venue.get(USDT0_USDC_POOL), Some(&Venue::Curve));
     assert!(!partial.curve.contains(USDT0_USDC_POOL));
+}
+
+/// A registered pool's exchange that names a coin the pool does not have is a
+/// counted `curve` dispatch error, never a tick and never silence.
+#[test]
+fn a_bad_exchange_from_a_registered_pool_is_a_counted_dispatch_error() {
+    let mut reg = Registries::new();
+    let mut assets = seeded_assets();
+    run(65_444_293, &[deploy_usdt0_usdc()], &mut reg, &mut assets);
+
+    let mut bad = usdt0_to_usdc();
+    bad.topics[3]["value"] = serde_json::json!(2);
+    let out = run(66_108_454, &[bad], &mut reg, &mut assets);
+    assert!(out.amm_ticks.is_empty());
+    assert_eq!(out.dispatch_errors, vec![("curve", 1)]);
+}
+
+/// Review of #469: the real deploy payload from any contract but Curve's
+/// factory registers nothing.
+#[test]
+fn a_deploy_from_another_contract_registers_nothing() {
+    let mut reg = Registries::new();
+    let mut assets = seeded_assets();
+    let mut fake = deploy_usdt0_usdc();
+    fake.contract_id = "CBFROBSJ00000000000000000000000000000000000000000000000".to_string();
+    run(65_444_293, &[fake], &mut reg, &mut assets);
+    assert!(reg.venue.is_empty());
+}
+
+/// Review of #469: a deploy never relabels or re-pairs a pool already
+/// registered, whatever its venue.
+#[test]
+fn a_deploy_never_overwrites_a_registered_pool() {
+    let mut assets = seeded_assets();
+
+    // Already another venue's pool: it stays that venue's, unpaired by Curve.
+    let mut reg = Registries::new();
+    reg.venue
+        .insert(USDT0_USDC_POOL.to_string(), Venue::Soroswap);
+    run(65_444_293, &[deploy_usdt0_usdc()], &mut reg, &mut assets);
+    assert_eq!(reg.venue.get(USDT0_USDC_POOL), Some(&Venue::Soroswap));
+    assert!(!reg.curve.contains(USDT0_USDC_POOL));
+
+    // Already a Curve pool: a second deploy naming it with swapped coins
+    // (here, from the factory itself) leaves the first pair in place.
+    let mut reg = Registries::new();
+    run(65_444_293, &[deploy_usdt0_usdc()], &mut reg, &mut assets);
+    let swapped = deploy_usdt0_usdc()
+        .data
+        .to_string()
+        .replace(USDT0_SAC, "TMP")
+        .replace(USDC_SAC, USDT0_SAC)
+        .replace("TMP", USDC_SAC);
+    let mut again = deploy_usdt0_usdc();
+    again.data = serde_json::from_str(&swapped).unwrap();
+    run(65_444_294, &[again], &mut reg, &mut assets);
+    let pair = reg.curve.lookup(USDT0_USDC_POOL).unwrap();
+    assert_eq!(
+        (pair.token0.as_str(), pair.token1.as_str()),
+        (USDT0_SAC, USDC_SAC)
+    );
 }

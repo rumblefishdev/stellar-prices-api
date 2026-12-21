@@ -54,6 +54,7 @@ test('its description names both fixes and fits the 1024-character limit', () =>
     '--discover-pools',
     'STATIC_POOLS',
     'Comet',
+    'Curve',
     '24 clean hours',
   ]) {
     assert.ok(d.includes(needle), `description lacks ${needle}`);

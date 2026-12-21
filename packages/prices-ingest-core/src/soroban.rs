@@ -79,10 +79,10 @@ impl Registries {
             + self.curve.pool_count()
     }
 
-    /// The two pair-backed registries, wired to their venues by name.
+    /// The three pair-backed registries, wired to their venues by name.
     ///
-    /// `soroswap` and `sushiswap` are the same type, so this is the ONE place
-    /// the two can be crossed; every dispatch goes through it instead of
+    /// `soroswap`, `sushiswap` and `curve` are the same type, so this is the
+    /// ONE place they can be crossed; every dispatch goes through it instead of
     /// passing them as adjacent positional arguments (task 0290 review).
     pub fn pair_registries(&self) -> PairRegistries<'_> {
         PairRegistries {
@@ -383,7 +383,7 @@ pub fn process_ledger(
                 Some("REDSTONE") => decode_redstone(ev, &mut out),
                 _ => {
                     // Factory events grow the registry; pool events are queued.
-                    learn_factory(&ev.body.topics, &ev.body.data, reg);
+                    learn_factory(&contract_id, &ev.body.topics, &ev.body.data, reg);
                     let row = SorobanEventRow {
                         contract_id: contract_id.clone(),
                         transaction_id: tx_id.clone(),
@@ -500,7 +500,7 @@ pub fn process_soroban_event_rows(
                 _ => {}
             }
             // Factory events grow the registry; pool events are queued.
-            learn_factory(&ev.topics, &ev.data, reg);
+            learn_factory(&ev.contract_id, &ev.topics, &ev.data, reg);
             let row = SorobanEventRow {
                 contract_id: ev.contract_id.clone(),
                 transaction_id: ev.transaction_id.clone(),
@@ -815,8 +815,8 @@ fn topics_to_tagged(topics: &Value) -> Vec<TaggedValue> {
 ///
 /// This is how `events-backfill --discover-pools` fills `prices.pool_registry`
 /// with the exact classification the live processor would have learned.
-pub fn learn_factory_event(topics: &Value, data: &Value, reg: &mut Registries) {
-    learn_factory(topics, data, reg);
+pub fn learn_factory_event(emitter: &str, topics: &Value, data: &Value, reg: &mut Registries) {
+    learn_factory(emitter, topics, data, reg);
 }
 
 /// Recognise factory events and register the created pool. Detected by event
@@ -826,7 +826,10 @@ pub fn learn_factory_event(topics: &Value, data: &Value, reg: &mut Registries) {
 /// Phoenix (`create`) emit it there, but Soroswap's factory event is
 /// `[String("SoroswapFactory"), Symbol("new_pair")]`, so its action lives in
 /// topic[1]. We therefore check both positions.
-fn learn_factory(topics: &Value, data: &Value, reg: &mut Registries) {
+///
+/// `emitter` is the event's contract. Only the Curve arm reads it (task 0369):
+/// the other arms are still matched by shape alone.
+fn learn_factory(emitter: &str, topics: &Value, data: &Value, reg: &mut Registries) {
     let sig0 = signature(topics);
     let sig1 = topic_symbol(topics, 1);
 
@@ -894,13 +897,18 @@ fn learn_factory(topics: &Value, data: &Value, reg: &mut Registries) {
 
     // Curve StableSwap factory: [Symbol("plain_pool_deployed"), Address(pool),
     // U32(pool_index), Bytes(wasm_hash)], data { coin_count, coins, … } (task
-    // 0369). By shape, with no factory address. 2-coin pools only: a pool of
-    // any other coin count learns nothing and stays unindexed (task 0370).
+    // 0369). Unlike the arms above, only from Curve's factory, and never over a
+    // pool already registered: any contract can emit this name and shape, and
+    // would otherwise register a pool of its own at any price, or relabel or
+    // re-pair a real one (review of #469). 2-coin pools only: a pool of any
+    // other coin count learns nothing and stays unindexed (task 0370).
     if sig0 == Some("plain_pool_deployed")
+        && emitter == curve_extractor::MAINNET_FACTORY
         && let Some((pool, pair)) = curve_extractor::two_coin_pool_from_deploy(
             &topics_to_tagged(topics),
             &json_to_tagged(data),
         )
+        && !reg.venue.contains_key(&pool)
     {
         reg.curve.register(pool.clone(), pair.token0, pair.token1);
         reg.venue.insert(pool, Venue::Curve);
@@ -1212,7 +1220,7 @@ mod tests {
         ]});
 
         let mut reg = Registries::new();
-        learn_factory(&topics, &data, &mut reg);
+        learn_factory("", &topics, &data, &mut reg);
 
         let pool = "CBVHBZSZOS6KRDJ4D44FU2YLIENOVSSLM3UGKW6XQMVIFUAMWIWCVH2U";
         assert_eq!(reg.venue.get(pool), Some(&Venue::Sushiswap));
@@ -1242,7 +1250,7 @@ mod tests {
         ]});
 
         let mut reg = Registries::new();
-        learn_factory(&topics, &data, &mut reg);
+        learn_factory("", &topics, &data, &mut reg);
 
         assert_eq!(reg.pool_count(), 0);
         assert!(reg.venue.is_empty());

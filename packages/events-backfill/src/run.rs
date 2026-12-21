@@ -573,11 +573,12 @@ pub async fn execute(cli: &Cli) -> Result<(), EventsBackfillError> {
                 contracts,
                 events,
                 "dry-run coverage probe: contracts OUTSIDE the seeded registry emitted \
-                 swap/trade-shaped events in range — prices.pool_registry may be incomplete \
-                 (heuristic; may include non-AMM emitters — verify before the write run)"
+                 swap/trade/exchange-shaped events in range — prices.pool_registry may be incomplete \
+                 (heuristic; may include non-AMM emitters, and until task 0370 the 3-coin \
+                 Curve pool CCCIPCJD… — verify before the write run)"
             ),
             Ok(_) => info!(
-                "dry-run coverage probe: no swap/trade-shaped events from unregistered \
+                "dry-run coverage probe: no swap/trade/exchange-shaped events from unregistered \
                  contracts in range"
             ),
             // Advisory only — never fail the run over it. The reprice totals are

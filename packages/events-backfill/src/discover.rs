@@ -25,16 +25,20 @@ use clickhouse::{Client, Row};
 use prices_ingest_core::{OhlcvWriter, PoolRegistryRow, Registries, learn_factory_event};
 use serde::Deserialize;
 use serde_json::Value;
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::cli::Cli;
 use crate::error::EventsBackfillError;
+use crate::source::resolve_contract_ids;
 
 /// One factory-event candidate. Only the payload matters to `learn_factory`,
 /// which classifies by event shape, not by emitter.
 #[derive(Debug, Row, Deserialize)]
 pub struct FactoryEventRow {
     pub ledger_sequence: u32,
+    /// BE's Int64 surrogate of the emitter (`soroban_contracts.id`). Only the
+    /// Curve arm checks it, against [`curve_extractor::MAINNET_FACTORY`].
+    pub contract_id: i64,
     pub topics_xdr: String,
     pub data_xdr: String,
 }
@@ -48,9 +52,11 @@ pub struct FactoryEventRow {
 ///   (checked on production 2026-09-18). Every factory generation emits it, and
 ///   with no emitter filter one read learns the pools of all four;
 /// - Curve StableSwap `plain_pool_deployed`: Symbol topics, so
-///   `signature = 'plain_pool_deployed'` (checked on production 2026-12-21:
-///   four rows, from ledger 65,080,640). `learn_factory` keeps the 2-coin
-///   pools only (task 0369);
+///   `signature = 'plain_pool_deployed'`. Production holds five such rows on
+///   2026-12-21: Curve's factory's four (from ledger 65,080,640) and one from
+///   another contract (`CBFROBSJ…`, ledger 63,580,807, a 3-coin pool with no
+///   `coin_count`). `learn_factory` keeps only 2-coin pools from Curve's
+///   factory (task 0369), so the read selects the emitter too;
 /// - Phoenix `create`/`liquidity_pool`: **String** topics, so `signature` is NULL
 ///   — a `signature`-only filter finds none of the 20 Phoenix pools;
 /// - Soroswap `SoroswapFactory`/`new_pair`: String topics, the action in topic[1].
@@ -66,6 +72,7 @@ pub(crate) fn factory_events_sql(start: u32, end: u32) -> String {
     format!(
         "SELECT \
             toUInt32(ledger_sequence) AS ledger_sequence, \
+            contract_id, \
             topics_xdr, \
             data_xdr \
          FROM default.soroban_events \
@@ -90,10 +97,18 @@ fn stream_factory_events(
 
 /// Feed one candidate through `learn_factory`. A payload that does not parse
 /// is ignored, as in the reprice: it can only cost that one event.
-pub(crate) fn learn_from_row(row: &FactoryEventRow, reg: &mut Registries) {
+///
+/// `emitters` maps BE's surrogate ids back to strkeys for the factories whose
+/// arm checks its emitter (Curve's); any other emitter is passed as `""`.
+pub(crate) fn learn_from_row(
+    row: &FactoryEventRow,
+    emitters: &HashMap<i64, String>,
+    reg: &mut Registries,
+) {
     let topics = serde_json::from_str::<Value>(&row.topics_xdr).unwrap_or(Value::Null);
     let data = serde_json::from_str::<Value>(&row.data_xdr).unwrap_or(Value::Null);
-    learn_factory_event(&topics, &data, reg);
+    let emitter = emitters.get(&row.contract_id).map_or("", String::as_str);
+    learn_factory_event(emitter, &topics, &data, reg);
 }
 
 fn snapshot(reg: &Registries) -> HashMap<String, PoolRegistryRow> {
@@ -125,6 +140,19 @@ pub async fn execute(cli: &Cli, writer: &OhlcvWriter) -> Result<(), EventsBackfi
         "discover-pools: preloaded registry; reading factory events"
     );
 
+    // The factories whose arm checks the emitter, by BE's surrogate id.
+    let emitters = resolve_contract_ids(
+        writer.client(),
+        &[curve_extractor::MAINNET_FACTORY.to_string()],
+    )
+    .await?;
+    if emitters.is_empty() {
+        warn!(
+            factory = curve_extractor::MAINNET_FACTORY,
+            "discover-pools: Curve factory not in soroban_contracts; no Curve pool can be learned"
+        );
+    }
+
     let mut candidates: u64 = 0;
     let mut chunk_start = cli.start;
     loop {
@@ -132,7 +160,7 @@ pub async fn execute(cli: &Cli, writer: &OhlcvWriter) -> Result<(), EventsBackfi
         let mut cursor = stream_factory_events(writer.client(), chunk_start, chunk_end)?;
         while let Some(row) = cursor.next().await? {
             candidates += 1;
-            learn_from_row(&row, &mut reg);
+            learn_from_row(&row, &emitters, &mut reg);
         }
         if chunk_end >= cli.end {
             break;
@@ -180,9 +208,24 @@ mod tests {
 
     use super::*;
 
+    /// BE surrogate standing for Curve's factory in these tests.
+    const CURVE_FACTORY_ID: i64 = 7;
+
+    fn emitters() -> HashMap<i64, String> {
+        HashMap::from([(
+            CURVE_FACTORY_ID,
+            curve_extractor::MAINNET_FACTORY.to_string(),
+        )])
+    }
+
     fn row(topics: &str, data: &str) -> FactoryEventRow {
+        row_from(CURVE_FACTORY_ID, topics, data)
+    }
+
+    fn row_from(contract_id: i64, topics: &str, data: &str) -> FactoryEventRow {
         FactoryEventRow {
             ledger_sequence: 1,
+            contract_id,
             topics_xdr: topics.to_string(),
             data_xdr: data.to_string(),
         }
@@ -208,10 +251,14 @@ mod tests {
     #[test]
     fn learns_all_four_factory_shapes_from_real_payloads() {
         let mut reg = Registries::new();
-        learn_from_row(&row(NEW_PAIR_TOPICS, NEW_PAIR_DATA), &mut reg);
-        learn_from_row(&row(ADD_POOL_TOPICS, ADD_POOL_DATA), &mut reg);
-        learn_from_row(&row(CREATE_TOPICS, CREATE_DATA), &mut reg);
-        learn_from_row(&row(POOL_CREATED_TOPICS, POOL_CREATED_DATA), &mut reg);
+        learn_from_row(&row(NEW_PAIR_TOPICS, NEW_PAIR_DATA), &emitters(), &mut reg);
+        learn_from_row(&row(ADD_POOL_TOPICS, ADD_POOL_DATA), &emitters(), &mut reg);
+        learn_from_row(&row(CREATE_TOPICS, CREATE_DATA), &emitters(), &mut reg);
+        learn_from_row(
+            &row(POOL_CREATED_TOPICS, POOL_CREATED_DATA),
+            &emitters(),
+            &mut reg,
+        );
 
         let pair = "CAZ4Z273BBAAFL5NYNQJKEMZDQBRCPKAS4GOXDUFXPSE56M4ONBJUOVD";
         assert_eq!(reg.venue.get(pair), Some(&Venue::Soroswap));
@@ -256,7 +303,7 @@ mod tests {
         let topics = r#"[{"type":"sym","value":"pool_created"},{"type":"address","value":"CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA"}]"#;
         let data = r#"{"type":"map","value":[{"key":{"type":"sym","value":"denomination"},"value":{"type":"i128","value":"1000000"}},{"key":{"type":"sym","value":"generation"},"value":{"type":"u32","value":0}},{"key":{"type":"sym","value":"pool"},"value":{"type":"address","value":"CC2SYHPYVRQ24IS6BQVA5WUYWDR3GK46W5ADY2UASC2D4IH6J5AXSEQ5"}}]}"#;
         let mut reg = Registries::new();
-        learn_from_row(&row(topics, data), &mut reg);
+        learn_from_row(&row(topics, data), &emitters(), &mut reg);
         assert!(reg.venue.is_empty());
     }
 
@@ -264,7 +311,11 @@ mod tests {
     fn a_new_sushiswap_pool_is_written_as_sushiswap() {
         let mut reg = Registries::new();
         let persisted = snapshot(&reg);
-        learn_from_row(&row(POOL_CREATED_TOPICS, POOL_CREATED_DATA), &mut reg);
+        learn_from_row(
+            &row(POOL_CREATED_TOPICS, POOL_CREATED_DATA),
+            &emitters(),
+            &mut reg,
+        );
 
         let rows = reg.pool_rows_unpersisted(&persisted);
         assert_eq!(rows.len(), 1);
@@ -279,11 +330,11 @@ mod tests {
     fn only_pools_missing_from_the_table_are_written() {
         // The Aquarius pool is already registered; the Soroswap pair is not.
         let mut reg = Registries::new();
-        learn_from_row(&row(ADD_POOL_TOPICS, ADD_POOL_DATA), &mut reg);
+        learn_from_row(&row(ADD_POOL_TOPICS, ADD_POOL_DATA), &emitters(), &mut reg);
         let persisted = snapshot(&reg);
 
-        learn_from_row(&row(ADD_POOL_TOPICS, ADD_POOL_DATA), &mut reg);
-        learn_from_row(&row(NEW_PAIR_TOPICS, NEW_PAIR_DATA), &mut reg);
+        learn_from_row(&row(ADD_POOL_TOPICS, ADD_POOL_DATA), &emitters(), &mut reg);
+        learn_from_row(&row(NEW_PAIR_TOPICS, NEW_PAIR_DATA), &emitters(), &mut reg);
 
         let rows = reg.pool_rows_unpersisted(&persisted);
         assert_eq!(rows.len(), 1);
@@ -369,9 +420,13 @@ mod tests {
     #[test]
     fn a_new_factory_pool_and_a_missing_static_pool_are_both_written() {
         let mut loaded = Registries::new();
-        learn_from_row(&row(ADD_POOL_TOPICS, ADD_POOL_DATA), &mut loaded);
+        learn_from_row(
+            &row(ADD_POOL_TOPICS, ADD_POOL_DATA),
+            &emitters(),
+            &mut loaded,
+        );
         let (mut reg, persisted) = preload(loaded);
-        learn_from_row(&row(NEW_PAIR_TOPICS, NEW_PAIR_DATA), &mut reg);
+        learn_from_row(&row(NEW_PAIR_TOPICS, NEW_PAIR_DATA), &emitters(), &mut reg);
 
         let rows = reg.pool_rows_unpersisted(&persisted);
         let written: Vec<(&str, &str)> = rows
@@ -405,9 +460,10 @@ mod tests {
                 r#"[{"type":"string","value":"create"},{"type":"string","value":"stake"}]"#,
                 CREATE_DATA,
             ),
+            &emitters(),
             &mut reg,
         );
-        learn_from_row(&row("not json", "{"), &mut reg);
+        learn_from_row(&row("not json", "{"), &emitters(), &mut reg);
         assert!(reg.venue.is_empty());
     }
 
@@ -423,7 +479,11 @@ mod tests {
     fn a_curve_two_coin_deploy_is_learned_and_written_as_curve() {
         let mut reg = Registries::new();
         let persisted = snapshot(&reg);
-        learn_from_row(&row(CURVE_DEPLOY_TOPICS, CURVE_DEPLOY_DATA), &mut reg);
+        learn_from_row(
+            &row(CURVE_DEPLOY_TOPICS, CURVE_DEPLOY_DATA),
+            &emitters(),
+            &mut reg,
+        );
 
         let pool = "CDBO7EYIJEORR5OFQ6S7CD53GLJXSQIKKABDIXDPGYRCINOXDHK35NJQ";
         assert_eq!(reg.venue.get(pool), Some(&Venue::Curve));
@@ -452,8 +512,36 @@ mod tests {
     #[test]
     fn a_curve_three_coin_deploy_learns_nothing() {
         let mut reg = Registries::new();
-        learn_from_row(&row(CURVE_DEPLOY_3_TOPICS, CURVE_DEPLOY_3_DATA), &mut reg);
+        learn_from_row(
+            &row(CURVE_DEPLOY_3_TOPICS, CURVE_DEPLOY_3_DATA),
+            &emitters(),
+            &mut reg,
+        );
         assert!(reg.venue.is_empty());
+    }
+
+    /// Review of #469: a real deploy payload from any contract but Curve's
+    /// factory (an unknown surrogate id resolves to no emitter) learns nothing.
+    #[test]
+    fn a_curve_deploy_from_another_contract_learns_nothing() {
+        let mut reg = Registries::new();
+        learn_from_row(
+            &row_from(8, CURVE_DEPLOY_TOPICS, CURVE_DEPLOY_DATA),
+            &emitters(),
+            &mut reg,
+        );
+        assert!(reg.venue.is_empty());
+    }
+
+    /// The read selects the emitter's surrogate in the position the row
+    /// struct expects (RowBinary frames by position).
+    #[test]
+    fn the_read_selects_the_emitter_second() {
+        let sql = factory_events_sql(1, 2);
+        let sql = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(sql.contains(
+            "SELECT toUInt32(ledger_sequence) AS ledger_sequence, contract_id, topics_xdr, data_xdr FROM"
+        ));
     }
 
     #[test]

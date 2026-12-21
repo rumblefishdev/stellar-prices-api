@@ -220,7 +220,7 @@ jobs:
 
       - run: cargo fmt --all -- --check
       - run: cargo check --workspace
-      - run: cargo clippy -p extractors-core -p phoenix-extractor -p soroswap-extractor -p aquarius-extractor -p comet-extractor -p ledger-processor -p prices-api -- -D warnings
+      - run: cargo clippy -p extractors-core -p phoenix-extractor -p soroswap-extractor -p aquarius-extractor -p comet-extractor -p curve-extractor -p ledger-processor -p prices-api -- -D warnings
       # The ingest writers and the core they share, tests included, with the
       # features their Lambda / operator builds use. prices-ingest-core was
       # linted nowhere before (this step ran `--no-deps` on the ledger

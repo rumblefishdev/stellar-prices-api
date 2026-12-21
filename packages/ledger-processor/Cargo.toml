@@ -24,3 +24,4 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 phoenix-extractor = { path = "../phoenix-extractor", features = ["test-fixtures"] }
+curve-extractor = { path = "../curve-extractor", features = ["test-fixtures"] }

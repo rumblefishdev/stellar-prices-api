@@ -218,7 +218,7 @@ pub(crate) fn chunk_sql(contract_ids: &[i64], start: u32, end: u32) -> String {
 }
 
 /// Advisory registry-completeness probe (dry-run only). Counts events and distinct
-/// contracts in `[start, end]` that emitted a swap/trade-shaped event but are NOT
+/// contracts in `[start, end]` that emitted a swap/trade/exchange-shaped event but are NOT
 /// in the resolved registry id set — i.e. AMM activity the reprice would miss
 /// because the pool is absent from `prices.pool_registry` (its events are never
 /// even fetched by [`read_chunk`], so it produces no candle AND no
@@ -278,7 +278,7 @@ pub async fn count_unregistered_amm_emitters(
     Ok((seen.len() as u64, events_total))
 }
 
-/// One chunk of [`count_unregistered_amm_emitters`]: the swap/trade-shaped
+/// One chunk of [`count_unregistered_amm_emitters`]: the swap/trade/exchange-shaped
 /// emitters in `[chunk_start, chunk_end]` outside `contract_ids`. A pure
 /// function so the shapes it matches are pinned by a test. Interpolates only
 /// integers; no `SETTINGS` (the read runs under `readonly=1`).

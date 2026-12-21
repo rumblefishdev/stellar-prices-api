@@ -27,6 +27,12 @@
 //! The pool's other events (`add_liquidity`, `remove_liquidity*`, `mint`,
 //! `burn`, …) are liquidity, not trades, and are skipped.
 
+/// Curve's one mainnet StableSwap factory, the only contract whose
+/// `plain_pool_deployed` registers a pool. Any contract can emit an event of
+/// that name and shape; trusting the shape alone would let one register a pool
+/// of its own, at any price (task 0369 review).
+pub const MAINNET_FACTORY: &str = "CC2DWZ5RDSC5BZKEDQ5BABNUATX5EFJ4GCOENDXULEDVBHH2OKXFKYS5";
+
 use extractors_core::{
     ExtractError, ExtractResult, SorobanEventRow, SwapExtractor, TaggedValue, TradeRow, Venue,
 };
@@ -91,10 +97,10 @@ pub fn is_two_coin_exchange(row: &SorobanEventRow) -> bool {
 ///              Bytes(wasm_hash) ]
 ///   data   = Map { coin_count: U32, coins: Vec<Address>, coin_decimals, … }
 ///
-/// Matched by shape, with no factory address, like every factory arm in
-/// `learn_factory`. `coin_count` and `coins` must both say two, so a
-/// differently shaped event of the same name cannot register a pool with
-/// empty or wrong tokens.
+/// Shape only: the caller checks the emitter is [`MAINNET_FACTORY`] (any
+/// contract can emit an event of this name). `coin_count` and `coins` must
+/// both say two, so a differently shaped event of the same name cannot
+/// register a pool with empty or wrong tokens.
 pub fn two_coin_pool_from_deploy(
     topics: &[TaggedValue],
     data: &TaggedValue,
@@ -210,7 +216,13 @@ impl SwapExtractor for CurveExchangeExtractor<'_> {
     }
 }
 
-/// Real production rows, for this crate's tests and its callers' (task 0369).
+/// Rows shaped like production's, for this crate's tests and its callers'
+/// (task 0369). The fields the decoder reads (topics, `tokens_sold`,
+/// `tokens_bought`, `fee`, the balances' count, the deploy's `coin_count` and
+/// `coins`) carry the real values; the rest are trimmed. The verbatim rows are
+/// in `prices-ingest-core`'s `curve_tests`. Behind the `test-fixtures`
+/// feature, as Phoenix's, so they stay out of production binaries.
+#[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_fixtures {
     use extractors_core::{SorobanEventRow, TaggedValue};
 
@@ -479,5 +491,72 @@ mod tests {
             TaggedValue::I128(2),
         )]);
         assert!(two_coin_pool_from_deploy(&topics, &data).is_none());
+    }
+
+    /// Replace (or, with `None`, drop) one key of an event's data map.
+    fn set_key(data: &mut TaggedValue, key: &str, value: Option<TaggedValue>) {
+        let TaggedValue::Map(m) = data else {
+            panic!("data is a map")
+        };
+        let at = m
+            .iter()
+            .position(|(k, _)| k.as_str() == Some(key))
+            .expect(key);
+        match value {
+            Some(v) => m[at].1 = v,
+            None => {
+                m.remove(at);
+            }
+        }
+    }
+
+    /// Review of #469: every condition of the predicate is needed on its own.
+    #[test]
+    fn each_condition_of_the_two_coin_predicate_is_needed() {
+        assert!(is_two_coin_exchange(&usdt0_to_usdc()));
+        type Mutation = fn(&mut SorobanEventRow);
+        let cases: [(&str, Mutation); 6] = [
+            ("buyer not an address", |r| {
+                r.topics[1] = TaggedValue::Symbol("x".into())
+            }),
+            ("input index not a number", |r| {
+                r.topics[2] = TaggedValue::Symbol("x".into())
+            }),
+            ("output index not a number", |r| {
+                r.topics[3] = TaggedValue::Symbol("x".into())
+            }),
+            ("no output index", |r| {
+                r.topics.truncate(3);
+            }),
+            ("no tokens_sold", |r| {
+                set_key(&mut r.data, "tokens_sold", None)
+            }),
+            ("no tokens_bought", |r| {
+                set_key(&mut r.data, "tokens_bought", None)
+            }),
+        ];
+        for (what, mutate) in cases {
+            let mut row = usdt0_to_usdc();
+            mutate(&mut row);
+            assert!(!is_two_coin_exchange(&row), "{what}");
+        }
+    }
+
+    /// Review of #469: `coin_count` and `coins` must BOTH say two.
+    #[test]
+    fn a_deploy_whose_count_and_coins_disagree_yields_nothing() {
+        let (topics, mut data) = deploy_three_coin();
+        set_key(&mut data, "coin_count", Some(TaggedValue::I128(2)));
+        assert!(
+            two_coin_pool_from_deploy(&topics, &data).is_none(),
+            "count 2, 3 coins"
+        );
+
+        let (topics, mut data) = deploy_usdt0_usdc();
+        set_key(&mut data, "coin_count", Some(TaggedValue::I128(3)));
+        assert!(
+            two_coin_pool_from_deploy(&topics, &data).is_none(),
+            "count 3, 2 coins"
+        );
     }
 }

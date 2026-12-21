@@ -19,6 +19,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 prices-ingest-core = { path = "../prices-ingest-core" }
+curve-extractor = { path = "../curve-extractor" }
 
 [dev-dependencies]
 extractors-core = { path = "../extractors-core" }
