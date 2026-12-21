@@ -148,6 +148,76 @@ oracle rates).
 - Remove the `a14b7606…` `[[wasm]]` entry from `allowlist.toml`; point the
   `4cbbec8e…` entry's `until` at 0370.
 
+## Implementation notes (2026-12-21, draft PR #469)
+
+Branch `feat/0369_index-the-curve-stableswap-venue`, commit `4de57b82`:
+
+- `packages/curve-extractor` (new): `is_two_coin_exchange` (the one
+  predicate dispatch and every gap sensor use), `two_coin_pool_from_deploy`,
+  `CurveExchangeExtractor`, real-row `test_fixtures`.
+- `Venue::Curve` (`"curve"`); `PairRegistries.curve` and `Registries.curve`;
+  the dispatch arm; `learn_factory` arm for `plain_pool_deployed`;
+  `pair_unresolved`, `unregistered_pool_venue` and the `swaps` gap filter;
+  `registry_io` to/load (`token0`/`token1`, blank coins load the venue only).
+- `events-backfill`: `factory_events_sql` reads `plain_pool_deployed`; the
+  dry-run coverage probe counts `exchange`.
+- `preroll-amm-reprice.sql` (historical) gains `'curve'` in all 97 filters, as
+  0300 did, to keep its pinning test true; `init.sql` comments; the
+  `UnregisteredPoolEvents` alarm description (954 of 1,024 characters).
+- Not changed: `tools/scripts/reingest_0286.py` (history is [[0370]]); the
+  public API docs, the skill and the portal copy, which list venues and
+  already leave out Comet.
+- Waits for #466: drop the `a14b7606…` `[[wasm]]` entry, `4cbbec8e…` until
+  0370.
+
+Tests: 1,654 workspace unit tests and 101 infra tests pass. Local ClickHouse
+ITs of the touched crates pass except `usd_rate_population_it` (5) and
+`lake_equivalence_it` (needs `LAKE_EQ_*`), which fail the same on `develop`
+without this change.
+
+### Design decisions
+
+#### Emerged
+
+1. **2-coin by the event itself.** An `exchange` carries
+   `post_state.active_balances`, one per coin; requiring two keeps the 3-coin
+   pool out of every sensor without a registry lookup. Measured 2026-12-21:
+   only Curve pools emit `exchange`.
+2. **Own crate, reusing `TokenPair`.** Like Comet's crate; the pair type and
+   registry come from `soroswap-extractor`, as SushiSwap's do.
+3. **Matched by shape, no factory address,** like every `learn_factory` arm.
+   `coin_count` and `coins` must both say two.
+4. **`fee` recorded, `tokens_bought` is the amount out** (already net of the
+   fee), so price = bought / sold, what the trader got.
+
+## Rollout (after #469 merges and releases)
+
+Order matters. The live processor learns pools only from factory events it
+sees; the three existing pools were deployed before it, so it treats their
+trades as **unregistered**, and `prices-production-unregistered-pool-events`
+fires, until `pool_registry` holds them. Their rows must therefore be written
+**before** the new binary goes live, by an `events-backfill` built from
+this branch (an older binary skips the `curve` venue; 0300's gate). An older
+live binary loads a `curve` row as an unknown venue and skips it, so writing
+first is safe.
+
+1. On the local machine, from the merged `develop`, dry run:
+   `events-backfill --discover-pools --dry-run --start 65080000 --end <BE max ledger>`.
+   Expect `per_venue` to show `curve: 3` (`CDBO7EYI…`, `CD3P4C5A…`,
+   `CDGKGEF2…`) and no 3-coin pool.
+2. Same command without `--dry-run`; rerun until `to_write=0`.
+3. Check: `SELECT contract_id, venue, token0, token1 FROM
+   prices.pool_registry FINAL WHERE venue = 'curve'` → 3 rows, coins in pool
+   order.
+4. Release through `deploy-production.yml` (Compute stack: the processor;
+   Observability: the alarm description).
+5. Watch: first `curve` ticks in `amm_ticks`/`price_ohlcv_1m`
+   (`source = 'curve'`), `UnregisteredPoolEvents` stays silent, no
+   `dispatch_errors` for `curve`.
+6. Next coverage sweep (or a probe invoke): no Curve contract unclassified.
+
+History before the release stays unfilled until [[0370]] decides how.
+
 ## Acceptance Criteria
 
 - [x] Factory identity confirmed and recorded here ("Findings (2026-12-21)")
