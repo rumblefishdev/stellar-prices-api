@@ -6,7 +6,8 @@
 //! reached over plain HTTP on the box's own network, not through Caddy.
 //!
 //! Environment, all required. A missing value stops the start: a fallback here
-//! would read or write the wrong place in silence.
+//! would read or write the wrong place in silence. So does a bucket the store
+//! says it does not have.
 //!
 //! - `ENV_NAME` — the `Environment` dimension of every metric.
 //! - `LEDGER_S3_ENDPOINT`, `LEDGER_S3_REGION`, `BUCKET_NAME`,
@@ -80,6 +81,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "prices-ledger-processor serve — starting"
     );
 
+    // A missing bucket reads as a miss in a run, so a wrong `BUCKET_NAME` would
+    // read the lake for ever: stop on it here. A store that gives no answer is
+    // the two-minute rule's case, not a stop.
+    let bucket = store.bucket.clone();
+    let store = S3Fetcher::store(store);
+    match store.bucket_exists().await {
+        Ok(true) => {}
+        Ok(false) => return Err(format!("bucket {bucket} does not exist in the store").into()),
+        Err(error) => warn!(%error, "the store gives no answer; its bucket is not checked"),
+    }
+
     let cursor = ClickHouseCursor::new(sink.client().clone(), LIVE_CURSOR_ID);
     // Any failure ends the process, and the container's restart tries again.
     let (at, start) = tokio::time::timeout(serve::LOAD_TIMEOUT, async {
@@ -95,12 +107,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cloudwatch = metrics::cloudwatch_client(&aws_cfg);
     let lake_run = Arc::new(LakeRun::default());
     let fetcher = FallbackFetcher::new(
-        TwoMinuteRule::new(
-            S3Fetcher::store(store),
-            lake_run.clone(),
-            READ_TIMEOUT,
-            PATIENCE,
-        ),
+        TwoMinuteRule::new(store, lake_run.clone(), READ_TIMEOUT, PATIENCE),
         S3Fetcher::public_lake().await,
         lake_run.clone(),
         READ_TIMEOUT,

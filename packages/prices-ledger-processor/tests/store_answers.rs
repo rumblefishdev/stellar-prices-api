@@ -26,8 +26,13 @@ async fn store_that_answers(answer: Option<(&'static str, &'static str)>) -> S3F
                 let mut request = vec![0; 8192];
                 let n = socket.read(&mut request).await.unwrap();
                 let request = String::from_utf8_lossy(&request[..n]).to_lowercase();
-                // Path-style, and signed for the store's region with its key.
-                assert!(request.starts_with("get /ledgers/part/key"), "{request}");
+                // Path-style, and signed for the store's region with its key:
+                // a read of the one key, or the start's check of the bucket.
+                assert!(
+                    request.starts_with("get /ledgers/part/key")
+                        || request.starts_with("head /ledgers"),
+                    "{request}"
+                );
                 assert!(request.contains("credential=store-key/"), "{request}");
                 assert!(request.contains("/store-region/s3/"), "{request}");
                 let Some((status, body)) = answer else {
@@ -144,4 +149,21 @@ async fn a_store_that_hangs_is_given_up_on_by_the_client() {
         "{:?}",
         asked.elapsed()
     );
+}
+
+/// `serve` stops at a bucket the store says it lacks, and goes on when the
+/// store gives no answer (review of #465).
+#[tokio::test]
+async fn the_bucket_check_tells_a_missing_bucket_from_no_answer() {
+    let exists = |status| async move {
+        store_that_answers(Some((status, "")))
+            .await
+            .bucket_exists()
+            .await
+    };
+    assert!(exists("200 OK").await.unwrap());
+    assert!(!exists("404 Not Found").await.unwrap());
+    for status in ["403 Forbidden", "503 Service Unavailable"] {
+        assert!(exists(status).await.is_err(), "{status}");
+    }
 }

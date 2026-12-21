@@ -106,6 +106,21 @@ impl S3Fetcher {
         }
     }
 
+    /// Whether the bucket exists, for `serve`'s start (review of #465): a
+    /// missing bucket is a miss when reading, so a wrong `BUCKET_NAME` would
+    /// read the lake for ever with no error. `Err` when the store gives no
+    /// answer, which is the two-minute rule's case, not a wrong name.
+    pub async fn bucket_exists(&self) -> Result<bool, FetchError> {
+        match self.client.head_bucket().bucket(&self.bucket).send().await {
+            Ok(_) => Ok(true),
+            Err(err) if err.as_service_error().is_some_and(|e| e.is_not_found()) => Ok(false),
+            Err(err) => Err(FetchError::Backend {
+                key: self.bucket.clone(),
+                detail: DisplayErrorContext(&err).to_string(),
+            }),
+        }
+    }
+
     /// Build from the ambient AWS config (Lambda execution role).
     pub async fn from_env(bucket: impl Into<String>) -> Self {
         let cfg = aws_config::defaults(aws_config::BehaviorVersion::latest())
