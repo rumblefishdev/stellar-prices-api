@@ -12,6 +12,11 @@
 //!   Soroswap and Phoenix;
 //! - it matches topic[0] **and** topic[1]: Soroswap (`SoroswapPair`/`swap`),
 //!   Comet-style (`POOL`/`swap`) and routers carry the action in topic[1];
+//! - it matches `swap`, `trade` **and `exchange`** (task 0360): Curve
+//!   StableSwap pools name their trade `exchange`, so four unregistered Curve
+//!   pools (~$1.5M, 441 trades since 2026-11-12) never paged. Measured
+//!   2026-12-21 over the 14-day window: `exchange` adds exactly those four
+//!   contracts (206 events) and nothing else;
 //! - only `sym`/`string` topics may match: an Address strkey can spell `SWAP`
 //!   (`GAA574…SWAPN…`), which pulled SAC `transfer`/`mint` events into a first
 //!   draft;
@@ -136,9 +141,9 @@ pub fn sweep_sql(be_db: &str, prices_db: &str) -> Result<String, SweepError> {
         WHERE ledger_sequence BETWEEN {{lo:Int64}} AND {{hi:Int64}} \
           AND event_type = 1 \
           AND ((JSONExtractString(topics_xdr, 1, 'type') IN ('sym', 'string') \
-                AND match(lower(JSONExtractString(topics_xdr, 1, 'value')), 'swap|trade')) \
+                AND match(lower(JSONExtractString(topics_xdr, 1, 'value')), 'swap|trade|exchange')) \
             OR (JSONExtractString(topics_xdr, 2, 'type') IN ('sym', 'string') \
-                AND match(lower(JSONExtractString(topics_xdr, 2, 'value')), 'swap|trade'))) \
+                AND match(lower(JSONExtractString(topics_xdr, 2, 'value')), 'swap|trade|exchange'))) \
     ), \
     per_contract AS ( \
         SELECT contract_id, count() AS events, uniqExact(ledger_sequence, transaction_index) AS txs, \
@@ -289,12 +294,12 @@ mod tests {
         let sql = prod_sql();
         assert!(sql.contains("JSONExtractString(topics_xdr, 1, 'type') IN ('sym', 'string')"));
         assert!(sql.contains("JSONExtractString(topics_xdr, 2, 'type') IN ('sym', 'string')"));
-        assert!(
-            sql.contains("match(lower(JSONExtractString(topics_xdr, 1, 'value')), 'swap|trade')")
-        );
-        assert!(
-            sql.contains("match(lower(JSONExtractString(topics_xdr, 2, 'value')), 'swap|trade')")
-        );
+        assert!(sql.contains(
+            "match(lower(JSONExtractString(topics_xdr, 1, 'value')), 'swap|trade|exchange')"
+        ));
+        assert!(sql.contains(
+            "match(lower(JSONExtractString(topics_xdr, 2, 'value')), 'swap|trade|exchange')"
+        ));
         // No index 0: ClickHouse JSON indexes are 1-based.
         assert!(!sql.contains("topics_xdr, 0,"));
     }

@@ -1,7 +1,7 @@
 # Coverage sweep allow-list (task 0100, layer 3 of the coverage model).
 #
-# The weekly coverage sweep reports every contract that emits swap- or
-# trade-shaped Soroban events and is NOT in prices.pool_registry. An entry here
+# The weekly coverage sweep reports every contract that emits swap-, trade- or
+# exchange-shaped Soroban events and is NOT in prices.pool_registry. An entry here
 # takes a contract out of that residual on purpose. The sweep itself never
 # registers anything: it only reports. Auto-registering a router would
 # double-count the pool-level trades it wraps.
@@ -275,6 +275,30 @@ wasm = "dcdc0b1860799629c7c88804955dd7373cb6febaf069e2ba863e98ebbaa95c27"
 reason = "BLNT v3 backfill contract (verified source BLNT-Protocol/blnt-backfill-contract); swap_blnd is a fixed 1:1 BLND -> BLNT conversion (burns BLND, pays pre-funded BLNT), not a market; no admin, no upgrade"
 task = "0337"
 
+[[contract]]
+id = "CB3NZHYFSDHB7NBXFVNQLU52SEQB222GSFX4ZY62HJWKCRT4E3N4M2TD"
+wasm = "280027b8a16ea4ab58697b3b95d29ee0caa7c439cf445b3f771ec1d10bb4df88"
+reason = "bonding-curve token launchpad (launch, buy, sell; first launch 2026-12-19); its trade events price a launched token on its own curve, not a pool; 9 curves, none graduated by 2026-12-21; also has a built-in pair DEX (create_pair, add_liquidity, swap event), unused so far: re-check if its swap events appear"
+task = "0360"
+
+[[contract]]
+id = "CDRF6L5VUMRXCAGJJ2OCE33JKUNCMXJGBJLH5GSKVBX7VQLRJOGFYSEZ"
+wasm = "ba3dd4aa6e201d633f3df5f9c4b7d8967dfc80eddd2ce92ccb582bff6a4a304a"
+reason = "perpetual-futures exchange (markets USDCNGN, USDCGHS; leverage, funding, liquidation, oracle-pushed index); its traded event is a maker/taker perp fill, a derivative with no spot pair to price"
+task = "0360"
+
+[[contract]]
+id = "CCTMKF4PIHIW6UKF3ETVNLE4Z3ZSGLI4HMDWVWCXKSHJHVZEILKGMG7O"
+wasm = "94eca264c076c3c585fe6710462a6d4d0109bf10c0bf6ac00342bd2b7d3018de"
+reason = "Curve StableSwap adapter (swap, quote, get_pool_for; factory CC2DWZ5R…), called by router CCMGVR6R…; its curve/swap repeats the Curve pool's own exchange in the same tx (2/2 txs)"
+task = "0360"
+
+[[contract]]
+id = "CD5OBDRQIL4FEZFGIAPNTRUZZWCMAXMOZVVUTMK3QZHDA2ILFR576GOL"
+wasm = "dffd505ea121ca25fe78acc4b341d41ab6d38c978d3bed31a75e7265e41491b6"
+reason = "operator-run EURQ -> EURC swap service (swap_and_return, refund) through Curve pool CDGKGEF2…; its swapped event repeats the pool's own exchange in the same tx (1/1); paused on 2026-12-21"
+task = "0360"
+
 # --- unindexed pools (one contract, not their family) -------------------------
 
 [[contract]]
@@ -331,11 +355,31 @@ wasm = "9a6408dbb50021cb0c9ac54e438e41c24bb636c0e870c6602b323be2f071df15"
 reason = "escrowed OTC offer book (create_batch, accept, settle): fixed-price bilateral offers, not a market; checked 2026-12-10: one offer, open, unfilled; this contract only"
 task = "0360"
 
+[[contract]]
+id = "CD5PCNVOWJPXHDCCV5EG2YUUMGQW5QCQNASHPX5SVUPJJ6GQNVKCW3P2"
+wasm = "9d7954af19be30c53548e6926a5ebe378527974eb6c67711a725b5836e4e3b13"
+reason = "Spield PT/SR yield market (srmarket 0.1.0), a second market of CCPZ64XU…'s wasm, against Spield's own SR token; ~1 unit of reserves each side, one yt_trade; prices nothing outside Spield; this market only"
+task = "0360"
+
+[[contract]]
+id = "CC3UY463ZNXWUL73G5AXBVJY7EUX4GGWA4MPUI5I6MQIQBTYSIHBOM3X"
+wasm = "4d6abb0d5dfae9b2450c694e123f1f4f2e614bd109c6b383a03d36d49b2b6bf8"
+reason = "permissioned central limit order book (whitelist, price collar, trading phases), AMA1 against XUSDT; a real venue with no extractor, but its first two trades (2026-12-10, ~11 XUSDT each) were its last through 2026-12-21; trades in scheduled sessions; this contract only"
+task = "0360"
+
 # --- unindexed venue families (temporary, keyed by wasm) ----------------------
-#
-# None at present. Task 0353 removed the SushiSwap V3 (until 0290) and Comet
-# BLND/USDC (until 0300) entries once both tasks had registered their pools, so
-# a new, unregistered pool of either family pages again.
+
+[[wasm]]
+hash = "a14b7606884d4a493145600c1538052ef7fbd3ab509302c0be54dbeb06c96984"
+reason = "Curve StableSwap 2-coin pool (factory CC2DWZ5R…; USDT0/USDC ~$1.5M, CDBO7EYI…), emits exchange; not indexed until 0369 registers the family"
+task = "0360"
+until = "0369"
+
+[[wasm]]
+hash = "4cbbec8e3604da9fb1115949ca737f5c26641a9b580974bd37c0980e7192b631"
+reason = "Curve StableSwap 3-coin pool (factory CC2DWZ5R…; USDC/USDT0/PYUSD, CCCIPCJD…), emits exchange; not indexed until 0369 registers the family"
+task = "0360"
+until = "0369"
 
 # --- non-venue families (permanent, keyed by wasm) ----------------------------
 

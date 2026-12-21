@@ -419,6 +419,46 @@ async fn string_typed_and_compound_actions_are_reported() {
     f.drop().await;
 }
 
+/// (2b) Curve StableSwap names its trade `exchange` (task 0360). An
+/// unregistered emitter of it is reported; a pool of either Curve pool wasm is
+/// subtracted by its `until = "0369"` entry. Topics are the real production row
+/// of pool `CDBO7EYI…` (sold and bought coin indexes after the trader).
+#[tokio::test]
+#[ignore = "requires ClickHouse (local 26.3.10.60; cargo test -- --ignored)"]
+async fn an_exchange_event_is_reported_unless_its_curve_wasm_is_listed() {
+    const CURVE_POOL_WASM: &str =
+        "a14b7606884d4a493145600c1538052ef7fbd3ab509302c0be54dbeb06c96984";
+    let exchange = r#"[{"type":"sym","value":"exchange"},{"type":"address","value":"CD5D72H4BGH5UNXUOPGCTK4WK5OJFJIK5UQLE4L3JLAPRUQYOACNFAVG"},{"type":"u32","value":0},{"type":"u32","value":1}]"#;
+    let f = Fixture::new("exchange").await;
+    let (other, curve) = (strkey(22), strkey(23));
+    f.contract(22, &other, Some(COMET_LIKE_WASM)).await;
+    f.contract(23, &curve, Some(CURVE_POOL_WASM)).await;
+    f.events(22, 3_000_000, 2, exchange).await;
+    f.events(23, 3_000_000, 4, exchange).await;
+
+    let report = f
+        .sweep_as_writer(&AllowList::embedded().unwrap(), true)
+        .await
+        .expect("sweep runs");
+    assert_eq!(report.rows_total, 2, "{report:?}");
+    assert_eq!(ids(&report.unclassified), vec![other]);
+    assert_eq!(report.unclassified[0].events, 2);
+    assert_eq!(
+        report.unclassified[0].top_action,
+        "exchange / CD5D72H4BGH5UNXUOPGC"
+    );
+    let allowlisted: Vec<(String, String)> = report
+        .allowlisted
+        .iter()
+        .map(|(r, k)| (r.display_id(), k.clone()))
+        .collect();
+    assert_eq!(
+        allowlisted,
+        vec![(curve, format!("wasm:{CURVE_POOL_WASM}"))]
+    );
+    f.drop().await;
+}
+
 /// (3) The window is `[max − SWEEP_WINDOW_LEDGERS, max]`, inclusive, with
 /// `max` read from the events table: events below `lo` count nowhere.
 #[tokio::test]

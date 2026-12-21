@@ -194,15 +194,24 @@ mod tests {
     #[test]
     fn embedded_list_parses_with_the_seeded_entries() {
         let list = AllowList::embedded().expect("embedded allow-list parses");
-        assert_eq!(list.contract.len(), 49, "{list:?}");
-        assert_eq!(list.wasm.len(), 1, "{list:?}");
-        // The one family-wide entry left is the non-venue family (0336). The
-        // temporary SushiSwap V3 (0290) and Comet BLND/USDC (0300) entries went
-        // in task 0353, once both tasks had registered their pools.
+        assert_eq!(list.contract.len(), 55, "{list:?}");
+        assert_eq!(list.wasm.len(), 3, "{list:?}");
+        // One permanent family-wide entry, the non-venue family (0336), and the
+        // two temporary Curve StableSwap pool wasms (0360, until 0369). The
+        // SushiSwap V3 (0290) and Comet BLND/USDC (0300) entries went in task
+        // 0353, once both tasks had registered their pools.
         assert!(
             list.wasm
                 .iter()
-                .all(|w| w.not_a_venue && w.hash == SECURITIES_LEDGER),
+                .filter(|w| w.not_a_venue)
+                .all(|w| w.hash == SECURITIES_LEDGER),
+            "{list:?}"
+        );
+        assert!(
+            list.wasm
+                .iter()
+                .filter(|w| !w.not_a_venue)
+                .all(|w| w.until == "0369"),
             "{list:?}"
         );
     }
@@ -394,6 +403,78 @@ mod tests {
                 None,
                 "{wasm}"
             );
+        }
+    }
+
+    #[test]
+    fn the_2026_12_21_emitters_are_allow_listed_by_contract() {
+        // Task 0360: the 12-14 and 12-21 sweeps. A launchpad, a perps
+        // exchange, a Curve adapter, a Curve-backed swap service, a second
+        // Spield market and the idle permissioned order book. Listed by
+        // contract, so a further instance of any of these wasms still pages.
+        let list = AllowList::embedded().unwrap();
+        for (id, wasm) in [
+            (
+                "CB3NZHYFSDHB7NBXFVNQLU52SEQB222GSFX4ZY62HJWKCRT4E3N4M2TD",
+                "280027b8a16ea4ab58697b3b95d29ee0caa7c439cf445b3f771ec1d10bb4df88",
+            ),
+            (
+                "CDRF6L5VUMRXCAGJJ2OCE33JKUNCMXJGBJLH5GSKVBX7VQLRJOGFYSEZ",
+                "ba3dd4aa6e201d633f3df5f9c4b7d8967dfc80eddd2ce92ccb582bff6a4a304a",
+            ),
+            (
+                "CCTMKF4PIHIW6UKF3ETVNLE4Z3ZSGLI4HMDWVWCXKSHJHVZEILKGMG7O",
+                "94eca264c076c3c585fe6710462a6d4d0109bf10c0bf6ac00342bd2b7d3018de",
+            ),
+            (
+                "CD5OBDRQIL4FEZFGIAPNTRUZZWCMAXMOZVVUTMK3QZHDA2ILFR576GOL",
+                "dffd505ea121ca25fe78acc4b341d41ab6d38c978d3bed31a75e7265e41491b6",
+            ),
+            (
+                "CD5PCNVOWJPXHDCCV5EG2YUUMGQW5QCQNASHPX5SVUPJJ6GQNVKCW3P2",
+                "9d7954af19be30c53548e6926a5ebe378527974eb6c67711a725b5836e4e3b13",
+            ),
+            (
+                "CC3UY463ZNXWUL73G5AXBVJY7EUX4GGWA4MPUI5I6MQIQBTYSIHBOM3X",
+                "4d6abb0d5dfae9b2450c694e123f1f4f2e614bd109c6b383a03d36d49b2b6bf8",
+            ),
+        ] {
+            assert_eq!(
+                list.match_row(id, Some(wasm)),
+                Some(format!("contract:{id}")),
+                "{id}"
+            );
+            assert_eq!(
+                list.match_row(
+                    "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+                    Some(wasm)
+                ),
+                None,
+                "{wasm}"
+            );
+        }
+    }
+
+    #[test]
+    fn curve_pools_are_skipped_by_wasm_until_0369() {
+        // Task 0360: the sweep matches `exchange`, so the unregistered Curve
+        // StableSwap pools would page. Both pool wasms are skipped until 0369
+        // registers the family; that task removes these entries.
+        let list = AllowList::embedded().unwrap();
+        for wasm in [
+            "a14b7606884d4a493145600c1538052ef7fbd3ab509302c0be54dbeb06c96984",
+            "4cbbec8e3604da9fb1115949ca737f5c26641a9b580974bd37c0980e7192b631",
+        ] {
+            assert_eq!(
+                list.match_row(
+                    "CDBO7EYIJEORR5OFQ6S7CD53GLJXSQIKKABDIXDPGYRCINOXDHK35NJQ",
+                    Some(wasm)
+                ),
+                Some(format!("wasm:{wasm}")),
+                "{wasm}"
+            );
+            let entry = list.wasm.iter().find(|w| w.hash == wasm).expect(wasm);
+            assert_eq!(entry.until, "0369", "{wasm}");
         }
     }
 
