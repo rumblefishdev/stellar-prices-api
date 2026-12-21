@@ -5,7 +5,7 @@ type: FEATURE
 status: active
 assignee: okarcz
 related_adr: []
-related_tasks: ["0360", "0290"]
+related_tasks: ["0360", "0290", "0370"]
 tags: [layer-indexing, priority-low, effort-medium, amm, ingestion, coverage-sweep]
 links:
   - "../active/0360_BUG_coverage-sweep-three-new-emitters-since-2026-12-07.md"
@@ -26,6 +26,12 @@ history:
     note: >
       Activated by the operator while 0360's PR #466 waits for review. Start
       with the factory's identity and the `exchange` event decode.
+  - date: 2026-12-21
+    status: active
+    who: okarcz
+    note: >
+      Scoped by the operator: 2-coin pools only, no schema change. n-coin
+      support and the history fill go to the research task 0370.
 ---
 
 # Index the Curve StableSwap venue
@@ -117,17 +123,30 @@ oracle rates).
   chosen by the two indexes. The pool's other events (`add_liquidity`,
   `remove_liquidity*`, `mint`, `burn`) are not trades.
 
+## Decisions (2026-12-21)
+
+**Decided by the operator:**
+
+- **2-coin pools only, no schema change.** Curve 2-coin pools use
+  `token0`/`token1` (coin 0, coin 1 in the pool's order). The 3-coin pool
+  `CCCIPCJD…` stays unindexed: its wasm `4cbbec8e…` stays on the coverage
+  allow-list, `until` moved from 0369 to [[0370]] in this task's PR.
+- **History is not filled here.** How Curve's history is filled (a targeted
+  backfill or the 0286 re-ingest) is decided in [[0370]], with n-coin
+  support.
+
 ## Implementation
 
 - Confirm the factory is Curve's (official docs, app, or announcement with
   the address).
 - Decode the `exchange` event (topics, data: sold/bought coin index, amounts,
   fee) from sample transactions; pin a fixture.
-- Extractor for StableSwap `exchange`, n-coin pools (coin index → token via
-  `pool_info`). Pool discovery from the factory's deploy events.
-- Seed `pool_registry` with the existing pools and reprice their range
-  (`docs/runbooks/seed-pool-registry.md`).
-- Remove the two `[[wasm]]` entries from `allowlist.toml`.
+- Extractor for StableSwap `exchange`, 2-coin pools (coin index 0/1 →
+  `token0`/`token1`). Pool discovery from the factory's
+  `plain_pool_deployed` event (2-coin pools only).
+- Register the three existing 2-coin pools (history fill: [[0370]]).
+- Remove the `a14b7606…` `[[wasm]]` entry from `allowlist.toml`; point the
+  `4cbbec8e…` entry's `until` at 0370.
 
 ## Acceptance Criteria
 
