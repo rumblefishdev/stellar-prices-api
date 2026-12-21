@@ -303,3 +303,10 @@ jobs:
             echo '```'
             echo "Release \`$TAG\`, commit \`$GITHUB_SHA\`."
           } >> "$GITHUB_STEP_SUMMARY"
+          # A new package may start private (the organization's default
+          # decides), and the box pulls with no token. Asked as the box asks.
+          docker logout ghcr.io
+          if ! docker manifest inspect "$digest" >/dev/null; then
+            echo "::error::the package is not public: make it public once in its settings, then re-run this job"
+            exit 1
+          fi

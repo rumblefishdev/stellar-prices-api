@@ -7,6 +7,7 @@
 #   docker build --platform linux/amd64 -f packages/prices-ledger-processor/Dockerfile .
 
 # The builder's Debian release is the runtime's, so the binary's glibc is.
+# The toolchain is ci.yml's `rust` job's: bump them together.
 FROM rust:1.97.1-slim-trixie AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
