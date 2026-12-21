@@ -295,7 +295,7 @@ Emerged:
 5. **CI builds the image** (review of #467). The release job runs after the
    deploy, the push to `master` and the tag, so a broken image must fail a PR
    first. Behind the `rust` filter, not a list of the crates the image builds:
-   the review's list missed five of the nine, and any list goes stale with the
+   the review's list named three of the nine, and any list goes stale with the
    next dependency. It runs beside the longer Rust job, so a PR waits no longer.
 6. **The release job checks the package is public** (review of #467). GitHub's
    docs say a new package starts private, yet the explorer's first push made
