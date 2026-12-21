@@ -5,7 +5,7 @@ type: RESEARCH
 status: backlog
 assignee: okarcz
 related_adr: []
-related_tasks: ["0369", "0360", "0286"]
+related_tasks: ["0369", "0360", "0286", "0372"]
 tags: [layer-indexing, priority-low, effort-small, amm, curve]
 links:
   - "../../active/0369_FEATURE_index-the-curve-stableswap-venue.md"
@@ -17,6 +17,13 @@ history:
       Spawned from 0369 by the operator's decision: 0369 indexes Curve's
       2-coin pools only, with no schema change; n-coin support and the history
       fill are researched and decided here.
+  - date: 2026-12-21
+    status: backlog
+    who: okarcz
+    note: >
+      Review of #469 adds question 4 (registered pool's odd-shaped exchange
+      dropped silently, deferred here by the operator) and notes on the
+      history fill.
 ---
 
 # Curve n-coin pools and Curve history
@@ -63,7 +70,24 @@ From [[0369]] "Findings (2026-12-21)":
 3. **History:** fill Curve's range (from 65,080,640) with a targeted
    events-backfill `--discover-pools` and reprice, or fold it into the 0286
    re-ingest. Decide for 2-coin pools (indexed by 0369) and, if supported,
-   n-coin ones.
+   n-coin ones. From the #469 review (Adam): the live processor and the
+   backfill give the same trade different candle `version`s (the live event
+   index is BE's + 2, 24/24 candles across venues), so a reprice cannot
+   replace a minute the live processor already wrote; this matters only
+   where live Curve rows exist, i.e. after the release.
+4. **A registered pool's `exchange` of another shape vanishes** (Stan's
+   issue on #469, deferred here by the operator). `is_two_coin_exchange` both
+   decides what is decoded and what counts as a swap, so for a pool in
+   `reg.curve` an `exchange` missing `tokens_*` or `post_state`, or with
+   another balance count, gives no tick, no `dispatch_errors`, no unresolved
+   row, and the sweep skips the pool. The factory has shipped two pool wasms
+   and six `implementation_deploy_changed` events, so a new 2-coin
+   implementation could do this. Proposed fix: for a contract already in
+   `reg.curve`, any 4-topic `exchange` counts as a swap, so a bad shape is a
+   counted error; keep the balance count for the unregistered-pool sensor.
+   Related, low risk: the venue-known-but-unpaired sensor runs only in
+   events-backfill (the live processor never reads `unresolved`), for every
+   pair venue.
 
 ## Acceptance Criteria
 
@@ -71,5 +95,6 @@ From [[0369]] "Findings (2026-12-21)":
       validation)
 - [ ] Each n-coin option sized, with a recommendation
 - [ ] History approach decided by the operator, recorded here
+- [ ] Question 4 fixed, or a recorded decision not to
 - [ ] Follow-up implementation task(s) spawned, or a recorded decision not
       to support n-coin pools

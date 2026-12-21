@@ -2,7 +2,7 @@
 //!
 //! EventBridge, weekly (Monday 05:17 UTC) → this binary. Each run sweeps the
 //! trailing [`SWEEP_WINDOW_LEDGERS`](coverage_sweep_probe::sweep::SWEEP_WINDOW_LEDGERS)
-//! ledgers of BE's `soroban_events` for swap/trade-shaped emitters that are in
+//! ledgers of BE's `soroban_events` for swap/trade/exchange-shaped emitters that are in
 //! neither `prices.pool_registry` nor the committed allow-list, logs each one,
 //! and publishes the residual to `Prices/Coverage` when it is non-zero.
 //!
@@ -93,6 +93,23 @@ async fn main() -> Result<(), lambda_runtime::Error> {
                     top_action = %row.top_action,
                     top_shape = %row.top_shape,
                     "unresolved swap emitter (BE has no wasm yet; not paged)"
+                );
+            }
+
+            // Not paged: an allow-listed contract is skipped whatever it does,
+            // so a launchpad whose token starts trading, or an idle order book
+            // that wakes up, would never page. Logging each listed row's action
+            // and size keeps that visible in the run log (task 0360, review).
+            for (row, entry) in &report.allowlisted {
+                tracing::info!(
+                    contract = %row.display_id(),
+                    entry = %entry,
+                    events = row.events,
+                    txs = row.txs,
+                    last_ledger = row.last_ledger,
+                    top_action = %row.top_action,
+                    top_shape = %row.top_shape,
+                    "allow-listed swap emitter"
                 );
             }
 
