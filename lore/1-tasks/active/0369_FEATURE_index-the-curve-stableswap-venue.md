@@ -1,6 +1,6 @@
 ---
 id: "0369"
-title: "Index the Curve StableSwap venue (factory CC2DWZ5R…): a ~$1.5M USDT0/USDC pool trading since 2026-11-12 that we never see"
+title: "Index the Curve StableSwap venue (factory CC2DWZ5R…): a ~$1.5M USDT0/USDC pool and three small ones, trading since 2026-10-22, that we never see"
 type: FEATURE
 status: active
 assignee: okarcz
@@ -35,7 +35,8 @@ history:
 Curve launched StableSwap on Stellar mainnet on 2026-10-29. Its pools are not
 in `pool_registry`, so none of their trades reach the candles. One pool has
 real size: USDT0/USDC, ~$1.5M of reserves, 441 `exchange` events between
-2026-11-12 and 2026-12-21. Index the family through its factory, as [[0290]]
+2026-11-12 and 2026-12-21. The family has traded since 2026-10-22 (600 trades
+across four pools by 2026-12-21). Index the family through its factory, as [[0290]]
 did for SushiSwap V3.
 
 ## Context
@@ -46,7 +47,7 @@ adapters that paged the 12-21 sweep trade through these pools.
 - Factory `CC2DWZ5RDSC5BZKEDQ5BABNUATX5EFJ4GCOENDXULEDVBHH2OKXFKYS5`, wasm
   `0738851d…`. Contract meta: `source_repo: github:curvefi/stableswap-rs`
   (that repo returns 404: private or unpublished). Meta is self-declared;
-  confirm the factory against an official Curve source before indexing.
+  confirmed 2026-12-21 from Curve's app (see Findings).
 - Pool wasms: `a14b7606884d4a493145600c1538052ef7fbd3ab509302c0be54dbeb06c96984`
   (2 coins) and `4cbbec8e…` (3 coins: `4cbbec8e3604da9fb1115949ca737f5c26641a9b580974bd37c0980e7192b631`). Interface: `exchange`, `get_dy`,
   `pool_info` (coins, decimals, rates, factory), `get_balances`, `fee`,
@@ -66,6 +67,56 @@ adapters that paged the 12-21 sweep trade through these pools.
 - Curve plans FXSwap (non-pegged pairs) after its audit; that would make the
   venue matter for prices, not only volume.
 
+## Findings (2026-12-21)
+
+**The factory is Curve's.** Curve's own app bundle
+(`stellar.curve.finance`, `/assets/index-C9RAwzI8.js`, fetched 2026-12-21)
+configures `stellar: { factories: { stableswap: [{ implementationIndex: 0,
+address: "CC2DWZ5R…" }] } }`: one mainnet StableSwap factory, this one (the
+testnet one is `CDCOYFMU…`). DefiLlama's merged `curve-dex` adapter
+(DefiLlama/yield-server#3264, 2026-11-25) reads the same factory.
+
+**Factory** (`0738851daec0513310d9714f0d2757002f2a1102c22f3b23e9cf340bd1170834`):
+`pool_count()`, `pool_registration(pool_index)` → `{pool, coins, coin_decimals,
+coin_count, wasm_hash, deployer, deployed_at, implementation_index, …}`,
+`pool_registration_by_address`, `deploy_plain_pool` (permissionless). Event
+`plain_pool_deployed`: topics `[sym, pool address, u32 pool_index, bytes
+wasm_hash]`, data with `coin_count`, `deployer`, `coins`, `coin_decimals`,
+`scaled_amplification`, …; enough for live discovery without a call. Other
+events: `factory_initialized`, `implementation_registered` (implementations
+are keyed by coin count; 2-coin `a14b7606…`, 3-coin `4cbbec8e…`),
+`implementation_deploy_changed`, ownership events.
+
+Pools on 2026-12-21 (`pool_count` = 4):
+
+| idx | pool | coins | wasm | deployed (UTC) | `exchange` total |
+|---|---|---|---|---|---|
+| 0 | `CCCIPCJD…DKNI` | USDC, USDT0, PYUSD | `4cbbec8e` | 2026-10-22 17:09 (ledger ~65,080,640) | 146 (from 65,080,820) |
+| 1 | `CDBO7EYI…5NJQ` | USDT0, USDC | `a14b7606` | 2026-11-12 18:18 | 441 (from 65,454,822) |
+| 2 | `CD3P4C5A…V3GK` | USDT0, USDC | `a14b7606` | 2026-12-02 19:02 | 8 |
+| 3 | `CDGKGEF2…UOLG` | EURC, EURQ | `a14b7606` | 2026-12-07 08:35 | 5 |
+
+Coin order is the pool's, not sorted: index 0 of `CDBO7EYI` is USDT0.
+All coins have 7 decimals so far; `rates` are all 1e29 (plain pools, no
+oracle rates).
+
+**The `exchange` event** (struct `Exchange` in the pool wasm):
+
+- topics: `[sym "exchange", address buyer, u32 input_coin_index, u32
+  output_coin_index]`
+- data (map): `tokens_sold` (i128, of the input coin), `tokens_bought` (i128,
+  of the output coin, after the fee), `fee` (i128, output-coin units),
+  `admin_fee_cut`, `receiver`, `receiver_muxed_id` (Option<u64>), `post_state`
+  `{active_balances: Vec<i128> per coin, admin_balances, lp_supply}`.
+- Real rows (BE `soroban_events`):
+  - `CDBO7EYI`, ledger 66,108,454, tx 433: indexes 0 → 1, sold 1,481,411
+    USDT0, bought 1,480,053 USDC, fee 83.
+  - `CCCIPCJD`, ledger 66,067,339, tx 196: indexes 2 → 0, sold 24,220,716
+    PYUSD, bought 24,204,147 USDC, fee 2,519.
+- One event is one trade of one coin pair; in a 3-coin pool the pair is
+  chosen by the two indexes. The pool's other events (`add_liquidity`,
+  `remove_liquidity*`, `mint`, `burn`) are not trades.
+
 ## Implementation
 
 - Confirm the factory is Curve's (official docs, app, or announcement with
@@ -80,7 +131,7 @@ adapters that paged the 12-21 sweep trade through these pools.
 
 ## Acceptance Criteria
 
-- [ ] Factory identity confirmed and recorded here
+- [x] Factory identity confirmed and recorded here ("Findings (2026-12-21)")
 - [ ] `exchange` decoded and covered by a fixture test, 2- and 3-coin pools
 - [ ] All factory pools in `pool_registry`; new pools discovered automatically
 - [ ] History repriced from the first pool (ledger 65,444,293)
