@@ -80,6 +80,7 @@ pub async fn run<F, C, S>(
         let wait = match timeout(RUN_TIMEOUT, reconciler.run(MAX_ITERATIONS)).await {
             Ok(Ok(stats)) => {
                 failures_in_a_row = 0;
+                lake_run.succeeded();
                 let metrics = run_metrics(&stats, lake_run, sac_candidates_loaded);
                 if timeout(PUBLISH_TIMEOUT, publish(metrics)).await.is_err() {
                     warn!(limit = ?PUBLISH_TIMEOUT, "metric publish cut (non-fatal)");

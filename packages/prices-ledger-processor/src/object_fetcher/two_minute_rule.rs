@@ -2,18 +2,25 @@
 //! answer for two minutes is a miss, so `FallbackFetcher` asks the lake.
 //!
 //! An answer is a file or a 404 (`Ok` from the store, a missing bucket
-//! included); it resets the clock. Anything else is no answer: a 403, a 5xx, a
-//! timeout, a refused connection. Before two minutes it fails the run, so a
-//! restart of the store never reads as a missing file; after them, the run
-//! asks the store for one key only and reads the rest from the lake.
+//! included). Anything else is no answer: a 403, a 5xx, a timeout, a refused
+//! connection. Before two minutes it fails the run, so a restart of the store
+//! never reads as a missing file; after them, the run asks the store for one
+//! key only and reads the rest from the lake.
+//!
+//! The clock starts again only after a run the store served whole
+//! ([`LakeRun::succeeded`]), not on any answer: a failed run commits nothing,
+//! so the next one asks for the same files, and their answers would hold the
+//! clock at zero while a file after them never answers (review of #465). Runs
+//! that fail for another reason (ClickHouse) leave it too, so the store's next
+//! silence can go to the lake at once: the lake has the same files.
 //!
 //! The clock is in memory: a restart of the service starts it again.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::time::{Instant, timeout};
-use tracing::{info, warn};
+use tracing::warn;
 
 use super::{FetchError, LakeRun, ObjectFetcher};
 
@@ -25,8 +32,6 @@ pub struct TwoMinuteRule<P> {
     run: Arc<LakeRun>,
     read_timeout: Duration,
     patience: Duration,
-    /// When the store was first asked and gave no answer, since its last one.
-    silent_since: Mutex<Option<Instant>>,
 }
 
 impl<P> TwoMinuteRule<P> {
@@ -39,7 +44,6 @@ impl<P> TwoMinuteRule<P> {
             run,
             read_timeout,
             patience,
-            silent_since: Mutex::new(None),
         }
     }
 }
@@ -59,16 +63,14 @@ impl<P: ObjectFetcher + Sync> ObjectFetcher for TwoMinuteRule<P> {
                 })
             });
 
-        let mut silent_since = self.silent_since.lock().expect("no panic under the lock");
-        let error = match answer {
-            Ok(found) => {
-                if let Some(since) = silent_since.take() {
-                    info!(silent = ?since.elapsed(), "the store answers again");
-                }
-                return Ok(found);
-            }
-            Err(error) => error,
+        let Err(error) = answer else {
+            return answer;
         };
+        let mut silent_since = self
+            .run
+            .silent_since
+            .lock()
+            .expect("no panic under the lock");
         let silent = silent_since.get_or_insert(asked).elapsed();
         if silent < self.patience {
             return Err(error);
@@ -84,6 +86,7 @@ mod tests {
     use super::*;
     use crate::object_fetcher::FallbackFetcher;
     use std::collections::VecDeque;
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     #[derive(Clone, Copy)]
@@ -176,12 +179,14 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_file_or_a_404_resets_the_clock() {
+    async fn a_run_the_store_served_whole_resets_the_clock() {
         for answer in [File, Miss] {
-            let (f, _, _) = fetcher(&[Nothing, answer, Nothing]);
+            let (f, run, _) = fetcher(&[Nothing, answer, Nothing]);
             assert!(f.fetch("k").await.is_err());
             wait(100).await;
+            run.start();
             assert!(f.fetch("k").await.is_ok());
+            run.succeeded();
             wait(100).await;
             assert!(
                 f.fetch("k").await.is_err(),
@@ -192,6 +197,28 @@ mod tests {
             wait(1).await;
             assert!(f.fetch("k").await.unwrap().is_some());
         }
+    }
+
+    /// One run: files 1–4, then file 5.
+    async fn five_files(f: &Fetcher, run: &LakeRun) -> Result<Option<Vec<u8>>, FetchError> {
+        run.start();
+        for key in ["1", "2", "3", "4"] {
+            assert!(f.fetch(key).await.unwrap().is_some());
+        }
+        f.fetch("5").await
+    }
+
+    /// Adam's review of #465: a failed run commits nothing, so every run reads
+    /// files 1–4 again. Their answers must not hold the clock at zero.
+    #[tokio::test(start_paused = true)]
+    async fn files_before_one_with_no_answer_do_not_reset_the_clock() {
+        let (f, run, _) = fetcher(&[File, File, File, File, Nothing].repeat(3));
+        assert!(five_files(&f, &run).await.is_err());
+        wait(60).await;
+        assert!(five_files(&f, &run).await.is_err(), "one minute");
+        wait(60).await;
+        assert!(five_files(&f, &run).await.unwrap().is_some(), "two minutes");
+        assert_eq!(run.reads(), 1, "file 5 from the lake");
     }
 
     /// Agreed 10: asking for every key would cost up to 8 s a key.
@@ -207,6 +234,8 @@ mod tests {
             }
             assert_eq!(asked.load(Ordering::Relaxed), expected_asks);
             assert_eq!(run.reads(), 3);
+            // A run read from the lake keeps the clock: the next goes there at once.
+            run.succeeded();
         }
         // The store is back: the next run reads every key from it.
         run.start();
