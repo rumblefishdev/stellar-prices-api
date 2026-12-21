@@ -13,6 +13,10 @@ history:
     status: active
     who: karolkow
     note: "The x402 facilitator will require an API key on testnet, as it does on mainnet."
+  - date: 2026-12-21
+    status: active
+    who: karolkow
+    note: "A failed read of the key stops the handler's start, so the secret comes before the deploy."
 ---
 
 # The paid routes send the x402 facilitator an API key
@@ -33,15 +37,16 @@ harmless. It turns the requirement on only after this API and the explorer's API
 
 ## Implementation Plan
 
-1. The handler reads an optional secret at cold start. While the secret is missing, payments go
-   without a key, as before, and each cold start logs one warning.
-2. A person creates the secret `prices/production/x402-facilitator-api-key` with a testnet key as
-   plain text.
-3. The next cold start sends the key.
+1. The handler reads the secret at cold start and does not start without it, as with its mTLS
+   bundle. The secrets extension answers a missing secret and a throttled read with the same status,
+   so the two cannot be told apart.
+2. A person creates the secret `prices/production/x402-facilitator-api-key` with an API key as plain
+   text.
+3. The deploy, after the secret: without it every route of the API would be down.
 
 ## Acceptance Criteria
 
-- [ ] With a key, the facilitator gets it as `Authorization: Bearer`; without one the API behaves as
-      before
+- [ ] With a key, the facilitator gets it as `Authorization: Bearer`; a failed read stops the
+      handler's start
 - [ ] The key shows in no log, template or commit
 - [ ] Production sends a key, and a payment with it settles

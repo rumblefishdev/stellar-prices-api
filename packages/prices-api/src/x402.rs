@@ -143,25 +143,31 @@ impl Settings {
             .collect(),
         })
     }
+}
 
-    /// [`Settings::from_env`] for the Lambda, where no secret value is an
-    /// environment variable: `X402_API_KEY_SECRET_NAME` names the Secrets
-    /// Manager secret whose whole text is the API key. A key that cannot be
-    /// read is logged and payments go without one, so a missing secret stops
-    /// neither the paid routes nor the keyed ones.
-    #[cfg(feature = "aws-mtls")]
-    pub async fn from_lambda_env() -> Option<Self> {
-        let mut settings = Self::from_env()?;
-        if let Ok(name) = std::env::var("X402_API_KEY_SECRET_NAME") {
-            match prices_clickhouse::mtls::fetch_secret_string(&name).await {
-                Ok(key) => settings.api_key = key.trim().to_owned(),
-                Err(error) => {
-                    tracing::warn!(%error, "x402: no API key was read, payments go without one");
-                }
-            }
-        }
-        Some(settings)
-    }
+/// The settings with the API key from the Secrets Manager secret `name`, whose
+/// whole text is the key: on the Lambda no secret value is an environment
+/// variable. Without a name, as in a local run, they stay as they are.
+///
+/// Any failed read is an error, and the Lambda does not start on it: without
+/// the key the facilitator refuses every payment, and the next start reads it
+/// again. The extension answers a throttled read and a missing secret with the
+/// same status (`portal::extension`), so the secret must exist before the
+/// Lambda is deployed.
+#[cfg(feature = "aws-mtls")]
+pub async fn with_key_from_secret(
+    settings: Option<Settings>,
+    name: Option<String>,
+) -> Result<Option<Settings>, prices_clickhouse::mtls::MtlsError> {
+    let Some(mut settings) = settings else {
+        return Ok(None);
+    };
+    let Some(name) = name else {
+        return Ok(Some(settings));
+    };
+    let key = prices_clickhouse::mtls::fetch_secret_string(&name).await?;
+    settings.api_key = key.trim().to_owned();
+    Ok(Some(settings))
 }
 
 /// `app` with the paid routes, when there are settings and they are valid.

@@ -53,8 +53,12 @@ async fn main() {
     // The paid routes (task 0356), when `X402_PAY_TO` is set. Only their API
     // key is read here: the facilitator is asked on the first request to a
     // paid route.
-    let x402 = prices_api::x402::Settings::from_lambda_env();
+    let x402 = prices_api::x402::with_key_from_secret(
+        prices_api::x402::Settings::from_env(),
+        std::env::var("X402_API_KEY_SECRET_NAME").ok(),
+    );
     let (state, x402) = tokio::join!(state, x402);
+    let x402 = x402.expect("failed to read the x402 facilitator's API key at cold start");
     // The resource guard goes on last, over the paid routes too (task 0357).
     let app = prices_api::x402::mount(app(&config, state.clone()), x402.as_ref(), &config, state)
         .layer(axum::middleware::from_fn(within_its_resource));

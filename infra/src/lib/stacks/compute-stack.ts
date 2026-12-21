@@ -562,9 +562,8 @@ export class ComputeStack extends cdk.Stack {
       }),
     );
 
-    // Read on the x402 facilitator's API key, the same shape again. While the
-    // secret does not exist, payments go without a key and each cold start
-    // logs one warning.
+    // Read on the x402 facilitator's API key, the same shape again. The
+    // handler does not start without the secret, so it exists before a deploy.
     if (config.x402) {
       this.apiHandlerRole.addToPrincipalPolicy(
         new iam.PolicyStatement({
