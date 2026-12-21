@@ -15,7 +15,7 @@ history:
   - date: 2026-12-21
     status: developing
     who: stkrolikiewicz
-    note: '1b: the package is public (user''s decision).'
+    note: '1b: the package is public (stkrolikiewicz, accepted by okarcz on review of #467).'
 ---
 
 # Step 1 in full

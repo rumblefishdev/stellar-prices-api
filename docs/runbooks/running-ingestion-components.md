@@ -329,7 +329,8 @@ as a long-running process, reading the box store with the public lake behind it.
 **Not in production yet.** What it does on errors, its limits and its
 environment: [`prices-ledger-processor` README](../../packages/prices-ledger-processor/README.md#the-service-on-the-box-serve).
 Its image comes only from a release: job `box-image` of `deploy-production.yml`
-pushes it to GHCR after the deploy and prints the digest to pin.
+pushes it to GHCR after the deploy and prints the digest to pin in the run's
+summary.
 
 > ⚠️ **Never run it beside the Lambda.** Both write from the same cursor, and
 > nothing in the code stops the second one.
