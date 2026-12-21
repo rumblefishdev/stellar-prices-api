@@ -1,6 +1,6 @@
 //! The sweep query and the Rust-side subtraction of the allow-list (task 0100).
 //!
-//! One statement over BE's `soroban_events` (the swap/trade-shaped events of
+//! One statement over BE's `soroban_events` (the swap/trade/exchange-shaped events of
 //! the window) joined to `soroban_contracts` (strkey + wasm) and filtered
 //! against `prices.pool_registry`. The allow-list is subtracted afterwards in
 //! Rust, never in SQL: it stays out of the query text and is testable on its
@@ -12,6 +12,12 @@
 //!   Soroswap and Phoenix;
 //! - it matches topic[0] **and** topic[1]: Soroswap (`SoroswapPair`/`swap`),
 //!   Comet-style (`POOL`/`swap`) and routers carry the action in topic[1];
+//! - it matches `swap`, `trade` **and `exchange`** (task 0360): Curve
+//!   StableSwap pools name their trade `exchange`, so four unregistered Curve
+//!   pools (600 trades since 2026-10-22; one USDT0/USDC pool with ~$1.5M and
+//!   441 of them since 2026-11-12) never paged. Measured
+//!   2026-12-21 over the 14-day window: `exchange` adds exactly those four
+//!   contracts (206 events) and nothing else;
 //! - only `sym`/`string` topics may match: an Address strkey can spell `SWAP`
 //!   (`GAA574…SWAPN…`), which pulled SAC `transfer`/`mint` events into a first
 //!   draft;
@@ -41,7 +47,7 @@ use crate::allowlist::AllowList;
 /// nothing.
 pub const SWEEP_WINDOW_LEDGERS: i64 = 221_178;
 
-/// One contract the query returned: a swap/trade emitter in the window that
+/// One contract the query returned: a swap/trade/exchange emitter in the window that
 /// is not in `pool_registry`.
 ///
 /// ⚠️ RowBinary is positional: the field order must equal the SELECT column
@@ -136,9 +142,9 @@ pub fn sweep_sql(be_db: &str, prices_db: &str) -> Result<String, SweepError> {
         WHERE ledger_sequence BETWEEN {{lo:Int64}} AND {{hi:Int64}} \
           AND event_type = 1 \
           AND ((JSONExtractString(topics_xdr, 1, 'type') IN ('sym', 'string') \
-                AND match(lower(JSONExtractString(topics_xdr, 1, 'value')), 'swap|trade')) \
+                AND match(lower(JSONExtractString(topics_xdr, 1, 'value')), 'swap|trade|exchange')) \
             OR (JSONExtractString(topics_xdr, 2, 'type') IN ('sym', 'string') \
-                AND match(lower(JSONExtractString(topics_xdr, 2, 'value')), 'swap|trade'))) \
+                AND match(lower(JSONExtractString(topics_xdr, 2, 'value')), 'swap|trade|exchange'))) \
     ), \
     per_contract AS ( \
         SELECT contract_id, count() AS events, uniqExact(ledger_sequence, transaction_index) AS txs, \
@@ -289,12 +295,12 @@ mod tests {
         let sql = prod_sql();
         assert!(sql.contains("JSONExtractString(topics_xdr, 1, 'type') IN ('sym', 'string')"));
         assert!(sql.contains("JSONExtractString(topics_xdr, 2, 'type') IN ('sym', 'string')"));
-        assert!(
-            sql.contains("match(lower(JSONExtractString(topics_xdr, 1, 'value')), 'swap|trade')")
-        );
-        assert!(
-            sql.contains("match(lower(JSONExtractString(topics_xdr, 2, 'value')), 'swap|trade')")
-        );
+        assert!(sql.contains(
+            "match(lower(JSONExtractString(topics_xdr, 1, 'value')), 'swap|trade|exchange')"
+        ));
+        assert!(sql.contains(
+            "match(lower(JSONExtractString(topics_xdr, 2, 'value')), 'swap|trade|exchange')"
+        ));
         // No index 0: ClickHouse JSON indexes are 1-based.
         assert!(!sql.contains("topics_xdr, 0,"));
     }
