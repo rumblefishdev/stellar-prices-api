@@ -5,7 +5,7 @@ type: BUG
 status: active
 assignee: okarcz
 related_adr: []
-related_tasks: ["0353", "0345"]
+related_tasks: ["0353", "0345", "0369"]
 tags: [layer-backend, priority-medium, effort-small, coverage-sweep, alarms]
 links:
   - "../active/0353_BUG_coverage-sweep-residual-untriaged-since-2026-11-09.md"
@@ -170,11 +170,11 @@ in place of `swap|trade`, excluding what already matches, window
 else on chain would be added.
 
 **Decided by the operator 2026-12-21:**
-- Curve gets a backlog venue task (as [[0290]] for SushiSwap V3), not
+- Curve gets a backlog venue task, [[0369]] (as [[0290]] for SushiSwap V3), not
   indexed in this task.
 - The sweep matches `exchange` too, in the same PR. Until the Curve task
   registers the pools, two `[[wasm]]` entries (`a14b7606…`, `4cbbec8e…`)
-  with `until` = that task keep them out of the residual.
+  with `until = "0369"` keep them out of the residual.
 
 ## Implementation
 
