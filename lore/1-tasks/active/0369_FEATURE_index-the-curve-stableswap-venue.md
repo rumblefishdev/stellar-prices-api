@@ -2,7 +2,7 @@
 id: "0369"
 title: "Index the Curve StableSwap venue (factory CC2DWZ5R…): a ~$1.5M USDT0/USDC pool trading since 2026-11-12 that we never see"
 type: FEATURE
-status: backlog
+status: active
 assignee: okarcz
 related_adr: []
 related_tasks: ["0360", "0290"]
@@ -20,6 +20,12 @@ history:
       StableSwap pools trade on mainnet, unregistered and invisible to the
       coverage sweep (their event is `exchange`). Indexed as a venue, not
       urgent: every pool is stablecoin against stablecoin.
+  - date: 2026-12-21
+    status: active
+    who: okarcz
+    note: >
+      Activated by the operator while 0360's PR #466 waits for review. Start
+      with the factory's identity and the `exchange` event decode.
 ---
 
 # Index the Curve StableSwap venue
