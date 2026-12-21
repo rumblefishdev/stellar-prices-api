@@ -50,6 +50,12 @@ history:
       1a after the review of #465: the two-minute clock starts again only
       after a run the store served whole, and `serve` stops at the start on a
       bucket the store says it lacks.
+  - date: 2026-12-21
+    status: active
+    who: stkrolikiewicz
+    note: >
+      1b built: the image, pushed to GHCR by deploy-production.yml after the
+      deploy. The package is public, not private (user's decision).
 ---
 
 # The ledger processor runs without the explorer's bucket
@@ -87,8 +93,8 @@ the processor run, and our stacks deploy, without it before that happens.
 The processor moves to ch-prod-01 and runs there as a service, reading the box
 store (versitygw) with the public lake as its fallback, in the same window as
 Galexie (the explorer's cutover step 3). On the box it never reads the
-explorer's bucket. The image is private on GHCR; the service has its own IAM
-user. A store that does not answer for two minutes is a miss. Reasons, what
+explorer's bucket. The image is on GHCR (public since 2026-12-21, see
+agreed 3 in the note); the service has its own IAM user. A store that does not answer for two minutes is a miss. Reasons, what
 was not chosen, and the details agreed for 1a (client limits, the store
 asked once a run, the clock in memory): `notes/S-processor-on-the-box.md`.
 
@@ -143,7 +149,8 @@ Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. With the schedule of
       scratch database equal production's, by count and hash per table.
 - [x] **1a.** Killed mid-run, the service resumes from the cursor without a gap.
 - [ ] **1b.** The image reaches GHCR only through `deploy-production.yml`,
-      with its approval; the package is private.
+      with its approval; the package is public (changed from private on
+      2026-12-21). Built; the first release's run is the proof.
 - [ ] **1c.** The box's keys can do `PutMetricData` on `Prices/Ingest` and
       nothing else.
 - [ ] **1d.** The container runs by digest, with a memory limit counted in
@@ -236,3 +243,43 @@ Emerged:
    is, so the store's next silence can go to the lake at once.
 
 For 1d: `stop_grace_period` over 70 s, and never beside the Lambda.
+
+## Step 1b, as built (2026-12-21)
+
+- **The image:** `packages/prices-ledger-processor/Dockerfile`, the explorer's
+  model (its `crates/Dockerfile`): `rust:1.97.1-slim-trixie` builds `serve`
+  with `--features aws`, `debian:trixie-slim` with ca-certificates runs it.
+- **The job:** `box-image` in `deploy-production.yml`, `needs: deploy`. It runs
+  only after the `production` approval and a deploy that succeeded, so the image
+  of a `prod-*` tag is the code that tag deployed. Tags: the release tag and the
+  commit. The run's summary prints the digest, which the box pins (1d).
+- **The package:** `ghcr.io/rumblefishdev/stellar-prices-api/prices-ledger-processor`,
+  public.
+- **Evidence:** built locally for linux/amd64 and run against a scratch
+  ClickHouse, a store that answers 404 and a stand-in for CloudWatch: 170
+  ledgers from the public lake over HTTPS in 90 s, rows and metrics written,
+  uid 65534, SIGTERM exit 0 in 3 s. Not verified: the job itself, which runs on
+  the next release, and that its first push leaves the package public.
+
+### Design decisions
+
+From the plan: x86_64, built and pushed by `deploy-production.yml` behind its
+approval (agreed 8).
+
+Emerged:
+
+1. **The package is public, not private** (user's decision, 2026-12-21). The
+   repository is public, so anyone can build the same image; the box needs no
+   GitHub token. The explorer's packages are public for the same reason. A
+   public package cannot be made private again, only deleted: no secret and no
+   setting goes into the image.
+2. **After the deploy, not beside it.** The explorer builds beside its deploy,
+   because its tag is the approval. Here the approval sits on `deploy`; a job
+   with its own `environment` would ask for a second one. `needs: deploy` keeps
+   one approval and adds the image's build time after the promote, where
+   nothing waits for it.
+3. **No way to build an image without a release.** The explorer can dispatch a
+   build from `develop`; here the first image for 1d comes from the first
+   release after this PR. Add a dispatch if 1d cannot wait for one.
+4. **Runs as an unprivileged user** (65534). It reads no file and writes none.
+   The explorer's image runs as root for a key file this one does not have.

@@ -72,7 +72,10 @@ Production changes only through the release flow (task 0343). The code on
    - only if all of that succeeded: `master` fast-forwards to the commit and
      the commit is tagged `prod-YYYY-MM-DD` (`-2`, `-3` for another release
      the same day);
-   - `release`: creates the tag's GitHub Release.
+   - `release`: creates the tag's GitHub Release;
+   - `box-image`: builds the ledger processor's image for the box (task 0367)
+     and pushes it to GHCR, tagged with the release tag and the commit. The
+     run's summary prints its digest, which the box pins.
 5. Apply what is not branch state, from the release commit, and note each in
    the tag's GitHub Release (below).
 

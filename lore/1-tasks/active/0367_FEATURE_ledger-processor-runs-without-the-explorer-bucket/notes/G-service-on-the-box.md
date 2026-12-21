@@ -12,6 +12,10 @@ history:
     status: developing
     who: stkrolikiewicz
     note: 'Sub-steps 1a-1f, with the findings of the review of #460.'
+  - date: 2026-12-21
+    status: developing
+    who: stkrolikiewicz
+    note: '1b: the package is public (user''s decision).'
 ---
 
 # Step 1 in full
@@ -44,8 +48,8 @@ history:
 - The box is x86_64, the Lambdas arm64.
 - Built and pushed by our `deploy-production.yml`, behind its approval, so a
   new version reaches production only through our release.
-- The package is private. The box pulls with a read-only token
-  (`packages:read`).
+- The package is public (changed from private on 2026-12-21). The box pulls
+  with no token. No secret and no setting goes into the image.
 
 ## 1c. Credentials on the box
 

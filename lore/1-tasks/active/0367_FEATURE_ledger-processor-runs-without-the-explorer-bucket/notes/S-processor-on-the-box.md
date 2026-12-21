@@ -15,6 +15,10 @@ history:
     status: developing
     who: stkrolikiewicz
     note: 'Oskar accepted the three points proposed for 1a: agreed 9-11.'
+  - date: 2026-12-21
+    status: developing
+    who: stkrolikiewicz
+    note: 'Agreed 3 changed by the user: the package is public.'
 ---
 
 # The processor moves to the box
@@ -27,8 +31,9 @@ history:
    0691), not before. On the box it never reads the explorer's bucket: it
    reads each file 6–7 times, ~50–58 USD a month of egress (the explorer's
    stage-2 plan). The lake is S3 too, in its own region; that read stays.
-3. **Registry.** GHCR, a private package. The box pulls with a read-only
-   token (`packages:read`).
+3. **Registry.** GHCR, a public package (changed from private by the user's
+   decision, 2026-12-21). The repository is public, as the explorer's is, and
+   its packages are public too: the box pulls with no token.
 4. **Credentials on the box.** Our own IAM user: `cloudwatch:PutMetricData`
    on the `Prices/Ingest` namespace and nothing else, as the Lambda's role has
    today. A change to the explorer's box role (its 0692) then cannot break our

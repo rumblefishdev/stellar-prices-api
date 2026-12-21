@@ -1106,7 +1106,8 @@ retention-cleanup:         cron(0 2 * * *)       → Lambda "cleanup-worker"
 
 Note: the Prices Ledger Processor is event-driven (SNS subscription on BE's bucket
 fan-out topic), not schedule-driven. It also builds as a long-running service for the box
-(`serve`, task 0367), which needs no trigger; the Lambda is what runs until that cutover. The
+(`serve`, task 0367), which needs no trigger; a release pushes its x86_64 image to GHCR. The
+Lambda is what runs until that cutover. The
 previously-scheduled `ohlcv-rollup` rule is
 **removed** — rollups now run inside ClickHouse via the materialised-view chain (§3.2 /
 ADR 0007 §3.4). All other workers remain on EventBridge schedules.
