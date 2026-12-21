@@ -47,6 +47,10 @@ pub struct FactoryEventRow {
 /// - SushiSwap V3 `pool_created`: Symbol topics, so `signature = 'pool_created'`
 ///   (checked on production 2026-09-18). Every factory generation emits it, and
 ///   with no emitter filter one read learns the pools of all four;
+/// - Curve StableSwap `plain_pool_deployed`: Symbol topics, so
+///   `signature = 'plain_pool_deployed'` (checked on production 2026-12-21:
+///   four rows, from ledger 65,080,640). `learn_factory` keeps the 2-coin
+///   pools only (task 0369);
 /// - Phoenix `create`/`liquidity_pool`: **String** topics, so `signature` is NULL
 ///   — a `signature`-only filter finds none of the 20 Phoenix pools;
 /// - Soroswap `SoroswapFactory`/`new_pair`: String topics, the action in topic[1].
@@ -66,7 +70,7 @@ pub(crate) fn factory_events_sql(start: u32, end: u32) -> String {
             data_xdr \
          FROM default.soroban_events \
          WHERE ledger_sequence BETWEEN {start} AND {end} \
-           AND (signature IN ('add_pool', 'create', 'pool_created') \
+           AND (signature IN ('add_pool', 'create', 'pool_created', 'plain_pool_deployed') \
                 OR (signature IS NULL \
                     AND (JSONExtractString(topics_xdr, 1, 'value') IN ('add_pool', 'create') \
                          OR JSONExtractString(topics_xdr, 2, 'value') = 'new_pair'))) \
@@ -407,12 +411,59 @@ mod tests {
         assert!(reg.venue.is_empty());
     }
 
+    // Curve's factory `CC2DWZ5R…`, `plain_pool_deployed` for the USDT0/USDC
+    // pool (ledger 65,444,293, tx 141, event 1) and the 3-coin pool (ledger
+    // 65,080,640), production rows of 2026-12-21 (task 0369).
+    const CURVE_DEPLOY_TOPICS: &str = r#"[{"type":"sym","value":"plain_pool_deployed"},{"type":"address","value":"CDBO7EYIJEORR5OFQ6S7CD53GLJXSQIKKABDIXDPGYRCINOXDHK35NJQ"},{"type":"u32","value":1},{"type":"bytes","value":"oUt2BohNSkkxRWAMFTgFLvf706tQkwLAvlTb6wbJaYQ="}]"#;
+    const CURVE_DEPLOY_DATA: &str = r#"{"type":"map","value":[{"key":{"type":"sym","value":"admin_fee"},"value":{"type":"i128","value":"5000000000"}},{"key":{"type":"sym","value":"coin_count"},"value":{"type":"u32","value":2}},{"key":{"type":"sym","value":"coin_decimals"},"value":{"type":"vec","value":[{"type":"u32","value":7},{"type":"u32","value":7}]}},{"key":{"type":"sym","value":"coins"},"value":{"type":"vec","value":[{"type":"address","value":"CBSJZEIO5C7KC2SF3MKSNXXJSW5G3VTNBX4ATMKUI3B2MR4JKM4R26YF"},{"type":"address","value":"CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"}]}},{"key":{"type":"sym","value":"deployed_at"},"value":{"type":"u64","value":1794507507}},{"key":{"type":"sym","value":"deployer"},"value":{"type":"address","value":"GAZAA5GXBEFPTKSEZJJASWVLB7NA4D2NZL2RYCZOLWE4VEOQGJOI52VQ"}},{"key":{"type":"sym","value":"fee"},"value":{"type":"i128","value":"1000000"}},{"key":{"type":"sym","value":"implementation_index"},"value":{"type":"u32","value":0}},{"key":{"type":"sym","value":"min_locked_liquidity"},"value":{"type":"i128","value":"1000000"}},{"key":{"type":"sym","value":"name"},"value":{"type":"string","value":"USDT0 / USDC"}},{"key":{"type":"sym","value":"offpeg_fee_multiplier"},"value":{"type":"i128","value":"100000000000"}},{"key":{"type":"sym","value":"pool_index_within_coin_count"},"value":{"type":"u32","value":0}},{"key":{"type":"sym","value":"scaled_amplification"},"value":{"type":"i128","value":"100000"}},{"key":{"type":"sym","value":"symbol"},"value":{"type":"string","value":"USDT0USDC"}}]}"#;
+    const CURVE_DEPLOY_3_TOPICS: &str = r#"[{"type":"sym","value":"plain_pool_deployed"},{"type":"address","value":"CCCIPCJDDIGV7HAVUNAWHOLD3LGJ7N6OLS5RMGQXJFT2QBDNHMF2DKNI"},{"type":"u32","value":0},{"type":"bytes","value":"TLvsjjYE2p+xEVlJynN/XCZkGptYCXS9N8CYDnGStjE="}]"#;
+    const CURVE_DEPLOY_3_DATA: &str = r#"{"type":"map","value":[{"key":{"type":"sym","value":"admin_fee"},"value":{"type":"i128","value":"5000000000"}},{"key":{"type":"sym","value":"coin_count"},"value":{"type":"u32","value":3}},{"key":{"type":"sym","value":"coin_decimals"},"value":{"type":"vec","value":[{"type":"u32","value":7},{"type":"u32","value":7},{"type":"u32","value":7}]}},{"key":{"type":"sym","value":"coins"},"value":{"type":"vec","value":[{"type":"address","value":"CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"},{"type":"address","value":"CBSJZEIO5C7KC2SF3MKSNXXJSW5G3VTNBX4ATMKUI3B2MR4JKM4R26YF"},{"type":"address","value":"CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2"}]}},{"key":{"type":"sym","value":"deployed_at"},"value":{"type":"u64","value":1792688983}},{"key":{"type":"sym","value":"deployer"},"value":{"type":"address","value":"GB5AZQKFNV7TUR2BCCNW4J3ANMOFDQEEE3Z7MAI24CSZZLIDQORP4UHX"}},{"key":{"type":"sym","value":"fee"},"value":{"type":"i128","value":"1000000"}},{"key":{"type":"sym","value":"implementation_index"},"value":{"type":"u32","value":0}},{"key":{"type":"sym","value":"min_locked_liquidity"},"value":{"type":"i128","value":"1000000"}},{"key":{"type":"sym","value":"name"},"value":{"type":"string","value":"USDC / USDT0 / PYUSD"}},{"key":{"type":"sym","value":"offpeg_fee_multiplier"},"value":{"type":"i128","value":"100000000000"}},{"key":{"type":"sym","value":"pool_index_within_coin_count"},"value":{"type":"u32","value":0}},{"key":{"type":"sym","value":"scaled_amplification"},"value":{"type":"i128","value":"100000"}},{"key":{"type":"sym","value":"symbol"},"value":{"type":"string","value":"USD3"}}]}"#;
+
+    #[test]
+    fn a_curve_two_coin_deploy_is_learned_and_written_as_curve() {
+        let mut reg = Registries::new();
+        let persisted = snapshot(&reg);
+        learn_from_row(&row(CURVE_DEPLOY_TOPICS, CURVE_DEPLOY_DATA), &mut reg);
+
+        let pool = "CDBO7EYIJEORR5OFQ6S7CD53GLJXSQIKKABDIXDPGYRCINOXDHK35NJQ";
+        assert_eq!(reg.venue.get(pool), Some(&Venue::Curve));
+        let p = reg.curve.lookup(pool).expect("pool coins learned");
+        // The pool's own order: coin 0 is USDT0, coin 1 USDC.
+        assert_eq!(
+            (p.token0.as_str(), p.token1.as_str()),
+            (
+                "CBSJZEIO5C7KC2SF3MKSNXXJSW5G3VTNBX4ATMKUI3B2MR4JKM4R26YF",
+                "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"
+            )
+        );
+        assert!(reg.sushiswap.lookup(pool).is_none());
+
+        let rows = reg.pool_rows_unpersisted(&persisted);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].venue, "curve");
+        assert_eq!(
+            rows[0].token0,
+            "CBSJZEIO5C7KC2SF3MKSNXXJSW5G3VTNBX4ATMKUI3B2MR4JKM4R26YF"
+        );
+    }
+
+    /// Out of scope until task 0370: a 3-coin pool must not be registered
+    /// with two of its three coins.
+    #[test]
+    fn a_curve_three_coin_deploy_learns_nothing() {
+        let mut reg = Registries::new();
+        learn_from_row(&row(CURVE_DEPLOY_3_TOPICS, CURVE_DEPLOY_3_DATA), &mut reg);
+        assert!(reg.venue.is_empty());
+    }
+
     #[test]
     fn the_read_matches_every_shape_learn_factory_accepts() {
         let sql = factory_events_sql(63_000_000, 63_319_999);
         assert!(sql.contains("ledger_sequence BETWEEN 63000000 AND 63319999"));
         let sql = sql.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(sql.contains("signature IN ('add_pool', 'create', 'pool_created')"));
+        assert!(sql.contains(
+            "signature IN ('add_pool', 'create', 'pool_created', 'plain_pool_deployed')"
+        ));
         // String-topic factories leave `signature` NULL: Phoenix's action is in
         // topic[0], Soroswap's in topic[1] (1-based indexes 1 and 2).
         assert!(sql.contains(

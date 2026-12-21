@@ -19,6 +19,7 @@ phoenix-extractor = { path = "../phoenix-extractor" }
 soroswap-extractor = { path = "../soroswap-extractor" }
 aquarius-extractor = { path = "../aquarius-extractor" }
 comet-extractor = { path = "../comet-extractor" }
+curve-extractor = { path = "../curve-extractor" }
 thiserror = { workspace = true }
 
 [dev-dependencies]

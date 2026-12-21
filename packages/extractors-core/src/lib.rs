@@ -19,6 +19,11 @@ pub enum Venue {
     /// pair registry. The pool has no factory, so it is registered through
     /// `prices-ingest-core`'s committed `STATIC_POOLS` list.
     Comet,
+    /// Curve StableSwap (task 0369), 2-coin pools only. Its pool `exchange`
+    /// names the traded coins by index, so, like [`Venue::Sushiswap`], it
+    /// resolves them through a pair registry of its own, filled from the
+    /// factory's `plain_pool_deployed` event.
+    Curve,
 }
 
 impl Venue {
@@ -31,6 +36,7 @@ impl Venue {
             Venue::Phoenix => "phoenix",
             Venue::Sushiswap => "sushiswap",
             Venue::Comet => "comet",
+            Venue::Curve => "curve",
         }
     }
 
@@ -43,6 +49,7 @@ impl Venue {
             "phoenix" => Some(Venue::Phoenix),
             "sushiswap" => Some(Venue::Sushiswap),
             "comet" => Some(Venue::Comet),
+            "curve" => Some(Venue::Curve),
             _ => None,
         }
     }
@@ -145,6 +152,7 @@ mod tests {
             Venue::Phoenix,
             Venue::Sushiswap,
             Venue::Comet,
+            Venue::Curve,
         ] {
             assert_eq!(Venue::from_source(venue.as_source()), Some(venue));
         }
@@ -157,5 +165,13 @@ mod tests {
         assert_eq!(Venue::Comet.as_source(), "comet");
         assert_eq!(Venue::from_source("comet"), Some(Venue::Comet));
         assert_eq!(Venue::from_source("Comet"), None);
+    }
+
+    #[test]
+    fn curve_is_named_curve() {
+        // Task 0369: the one literal behind pool_registry.venue, the pre-roll
+        // filter and the amm_ticks source tag.
+        assert_eq!(Venue::Curve.as_source(), "curve");
+        assert_eq!(Venue::from_source("curve"), Some(Venue::Curve));
     }
 }

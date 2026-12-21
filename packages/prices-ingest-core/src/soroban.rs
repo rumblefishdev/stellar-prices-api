@@ -1,12 +1,13 @@
 //! Single-pass Soroban extraction from the same `LedgerCloseMeta` the SDEX path
 //! already parses. Produces AMM OHLCV ticks (Phoenix/Soroswap/Aquarius/
-//! SushiSwap/Comet) and
+//! SushiSwap/Comet/Curve) and
 //! oracle price samples (REFLECTOR/REDSTONE) — no dependency on a pre-populated
 //! `soroban_events` table.
 //!
 //! Venue classification uses an incremental registry built from factory events
 //! seen IN the indexed window (Soroswap `new_pair`, Aquarius `add_pool`, Phoenix
-//! `create`/`liquidity_pool`). Pools created before the window are not resolved
+//! `create`/`liquidity_pool`, SushiSwap `pool_created`, Curve
+//! `plain_pool_deployed`). Pools created before the window are not resolved
 //! (documented coverage limitation for task 0060); Soroswap additionally needs
 //! the pool→tokens map for any resolution. Oracle events need no registry.
 
@@ -48,6 +49,10 @@ pub struct Registries {
     /// pair-backed — but a SEPARATE instance, so a contract_id can never
     /// resolve to the other venue's tokens.
     pub sushiswap: SoroswapPoolRegistry,
+    /// Curve 2-coin StableSwap pools (task 0369): coin 0 and coin 1 of each
+    /// pool, in the pool's order. Pair-backed like the two above, and a
+    /// separate instance for the same reason.
+    pub curve: SoroswapPoolRegistry,
 }
 
 impl Default for Registries {
@@ -57,6 +62,7 @@ impl Default for Registries {
             phoenix: PhoenixPoolRegistry::new(),
             soroswap: SoroswapPoolRegistry::new(),
             sushiswap: SoroswapPoolRegistry::new(),
+            curve: SoroswapPoolRegistry::new(),
         }
     }
 }
@@ -67,7 +73,10 @@ impl Registries {
     }
 
     pub fn pool_count(&self) -> usize {
-        self.soroswap.pool_count() + self.phoenix.pool_count() + self.sushiswap.pool_count()
+        self.soroswap.pool_count()
+            + self.phoenix.pool_count()
+            + self.sushiswap.pool_count()
+            + self.curve.pool_count()
     }
 
     /// The two pair-backed registries, wired to their venues by name.
@@ -79,6 +88,7 @@ impl Registries {
         PairRegistries {
             soroswap: &self.soroswap,
             sushiswap: &self.sushiswap,
+            curve: &self.curve,
         }
     }
 }
@@ -568,11 +578,16 @@ fn classify_amm_groups(
         // Comet (task 0300): its swap's topic[0] is "POOL", not "swap", so it
         // has its own arm — without it a Comet decode failure would be
         // invisible. `is_pool_swap` is the predicate its extractor decodes by.
+        //
+        // Curve (task 0369): its trade is an `exchange`, with the same need.
+        // Only a 2-coin pool's counts: the one 3-coin pool is out of scope and
+        // must not trip the unresolved-pools guard.
         let swaps: Vec<&SorobanEventRow> = rows
             .iter()
             .filter(|r| {
                 r.topics.first().and_then(|t| t.as_str()) == Some("swap")
                     || comet_extractor::is_pool_swap(r)
+                    || curve_extractor::is_two_coin_exchange(r)
             })
             .filter(|r| !is_aquarius_router_swap(r))
             .collect();
@@ -671,6 +686,8 @@ fn classify_amm_groups(
             // SushiSwap is pair-backed too (task 0290), so the same miss is
             // possible and must be just as loud.
             Venue::Sushiswap => !reg.sushiswap.contains(&contract_id),
+            // And Curve's 2-coin pools (task 0369).
+            Venue::Curve => !reg.curve.contains(&contract_id),
             Venue::Aquarius | Venue::Phoenix | Venue::Comet => false,
         };
         if pair_unresolved && let Some(rec) = unresolved_from_swaps(contract_id, &swaps, ledger_seq)
@@ -717,6 +734,10 @@ fn unresolved_from_swaps(
 ///   are liquidity and never counted; the newer Comet wasm's
 ///   `[swap_event, POOL, swap]` is out of scope and not counted either.
 ///
+/// - Curve 2-coin pool `exchange`: `[Symbol("exchange"), Address(buyer),
+///   U32(in), U32(out)]` with two `post_state.active_balances` (task 0369).
+///   A 3-coin pool's exchange is out of scope and not counted.
+///
 /// The router `swap` summaries match none of these, so on a complete registry
 /// this counts nothing.
 ///
@@ -742,6 +763,7 @@ fn unregistered_pool_venue(row: &SorobanEventRow) -> Option<Venue> {
             Some(Venue::Sushiswap)
         }
         "POOL" if comet_extractor::is_pool_swap(row) => Some(Venue::Comet),
+        "exchange" if curve_extractor::is_two_coin_exchange(row) => Some(Venue::Curve),
         _ => None,
     }
 }
@@ -867,6 +889,21 @@ fn learn_factory(topics: &Value, data: &Value, reg: &mut Registries) {
             reg.sushiswap.register(pool.clone(), t0, t1);
             reg.venue.insert(pool, Venue::Sushiswap);
         }
+        return;
+    }
+
+    // Curve StableSwap factory: [Symbol("plain_pool_deployed"), Address(pool),
+    // U32(pool_index), Bytes(wasm_hash)], data { coin_count, coins, … } (task
+    // 0369). By shape, with no factory address. 2-coin pools only: a pool of
+    // any other coin count learns nothing and stays unindexed (task 0370).
+    if sig0 == Some("plain_pool_deployed")
+        && let Some((pool, pair)) = curve_extractor::two_coin_pool_from_deploy(
+            &topics_to_tagged(topics),
+            &json_to_tagged(data),
+        )
+    {
+        reg.curve.register(pool.clone(), pair.token0, pair.token1);
+        reg.venue.insert(pool, Venue::Curve);
     }
 }
 
@@ -2816,3 +2853,7 @@ mod tests {
 /// Task 0300: the Comet venue, pinned on real production payloads.
 #[cfg(test)]
 mod comet_tests;
+
+/// Task 0369: the Curve venue (2-coin pools), pinned on real production payloads.
+#[cfg(test)]
+mod curve_tests;

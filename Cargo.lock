@@ -1384,6 +1384,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "curve-extractor"
+version = "0.1.0"
+dependencies = [
+ "extractors-core",
+ "soroswap-extractor",
+]
+
+[[package]]
 name = "darling"
 version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2487,6 +2495,7 @@ version = "0.1.0"
 dependencies = [
  "aquarius-extractor",
  "comet-extractor",
+ "curve-extractor",
  "extractors-core",
  "phoenix-extractor",
  "soroswap-extractor",
@@ -2957,6 +2966,7 @@ dependencies = [
  "base64",
  "clickhouse",
  "comet-extractor",
+ "curve-extractor",
  "extractors-core",
  "hex",
  "ledger-processor",
