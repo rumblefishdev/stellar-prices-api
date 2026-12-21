@@ -194,7 +194,7 @@ without this change.
 
 Order matters. The live processor learns pools only from factory events it
 sees; the three existing pools were deployed before it, so it treats their
-trades as **unregistered**, and `prices-production-unregistered-pool-events`
+trades as **unregistered**, and `prices-production-ledger-processor-unregistered-pool`
 fires, until `pool_registry` holds them. Their rows must therefore be written
 **before** the new binary goes live, by an `events-backfill` built from
 this branch (an older binary skips the `curve` venue; 0300's gate). An older
