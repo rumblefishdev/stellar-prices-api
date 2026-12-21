@@ -369,11 +369,8 @@ task = "0360"
 
 # --- unindexed venue families (temporary, keyed by wasm) ----------------------
 
-[[wasm]]
-hash = "a14b7606884d4a493145600c1538052ef7fbd3ab509302c0be54dbeb06c96984"
-reason = "Curve StableSwap 2-coin pool (factory CC2DWZ5R…; USDT0/USDC ~$1.5M, CDBO7EYI…), emits exchange; not indexed until 0369 registers the family"
-task = "0360"
-until = "0369"
+# Curve StableSwap 2-coin pools (wasm a14b7606…) left this list in task 0369,
+# which registers them in pool_registry from Curve's factory.
 
 [[wasm]]
 hash = "4cbbec8e3604da9fb1115949ca737f5c26641a9b580974bd37c0980e7192b631"

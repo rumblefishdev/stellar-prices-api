@@ -195,10 +195,10 @@ mod tests {
     fn embedded_list_parses_with_the_seeded_entries() {
         let list = AllowList::embedded().expect("embedded allow-list parses");
         assert_eq!(list.contract.len(), 55, "{list:?}");
-        assert_eq!(list.wasm.len(), 3, "{list:?}");
+        assert_eq!(list.wasm.len(), 2, "{list:?}");
         // One permanent family-wide entry, the non-venue family (0336), and the
-        // two temporary Curve StableSwap pool wasms (0360: the 2-coin one until
-        // 0369, the 3-coin one until 0370). The
+        // temporary Curve StableSwap 3-coin pool wasm (0360, until 0370; the
+        // 2-coin one went in 0369, which registers those pools). The
         // SushiSwap V3 (0290) and Comet BLND/USDC (0300) entries went in task
         // 0353, once both tasks had registered their pools.
         assert!(
@@ -212,7 +212,7 @@ mod tests {
             list.wasm
                 .iter()
                 .filter(|w| !w.not_a_venue)
-                .all(|w| w.until == "0369" || w.until == "0370"),
+                .all(|w| w.until == "0370"),
             "{list:?}"
         );
     }
@@ -457,33 +457,30 @@ mod tests {
     }
 
     #[test]
-    fn curve_pools_are_skipped_by_wasm_until_their_tasks() {
-        // Task 0360: the sweep matches `exchange`, so the unregistered Curve
-        // StableSwap pools would page. The 2-coin wasm is skipped until 0369
-        // registers those pools (and removes its entry); the 3-coin one until
-        // 0370 decides n-coin support, since 0369 indexes 2-coin pools only.
+    fn only_the_three_coin_curve_pool_is_skipped_by_wasm() {
+        // Task 0360 listed both Curve StableSwap pool wasms, since the sweep
+        // matches `exchange`. Task 0369 registers the 2-coin pools in
+        // pool_registry, so their wasm is no longer listed: a 2-coin pool the
+        // registry lacks must page. The 3-coin wasm stays until 0370.
         let list = AllowList::embedded().unwrap();
-        for (wasm, until) in [
-            (
-                "a14b7606884d4a493145600c1538052ef7fbd3ab509302c0be54dbeb06c96984",
-                "0369",
+        let two_coin = "a14b7606884d4a493145600c1538052ef7fbd3ab509302c0be54dbeb06c96984";
+        let three_coin = "4cbbec8e3604da9fb1115949ca737f5c26641a9b580974bd37c0980e7192b631";
+        assert_eq!(
+            list.match_row(
+                "CDBO7EYIJEORR5OFQ6S7CD53GLJXSQIKKABDIXDPGYRCINOXDHK35NJQ",
+                Some(two_coin)
             ),
-            (
-                "4cbbec8e3604da9fb1115949ca737f5c26641a9b580974bd37c0980e7192b631",
-                "0370",
+            None
+        );
+        assert_eq!(
+            list.match_row(
+                "CCCIPCJDDIGV7HAVUNAWHOLD3LGJ7N6OLS5RMGQXJFT2QBDNHMF2DKNI",
+                Some(three_coin)
             ),
-        ] {
-            assert_eq!(
-                list.match_row(
-                    "CDBO7EYIJEORR5OFQ6S7CD53GLJXSQIKKABDIXDPGYRCINOXDHK35NJQ",
-                    Some(wasm)
-                ),
-                Some(format!("wasm:{wasm}")),
-                "{wasm}"
-            );
-            let entry = list.wasm.iter().find(|w| w.hash == wasm).expect(wasm);
-            assert_eq!(entry.until, until, "{wasm}");
-        }
+            Some(format!("wasm:{three_coin}"))
+        );
+        let entry = list.wasm.iter().find(|w| w.hash == three_coin).unwrap();
+        assert_eq!(entry.until, "0370");
     }
 
     #[test]
