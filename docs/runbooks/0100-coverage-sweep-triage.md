@@ -8,7 +8,7 @@ The coverage sweep is **layer 3 of 3** of the coverage model:
    venue we already index (Aquarius, Soroswap, Phoenix) that is missing from
    the registry.
 3. **Layer 3** is this sweep. Once a week it looks at **every** contract that
-   emitted swap- or trade-shaped Soroban events over the trailing ~14 days and
+   emitted swap-, trade- or exchange-shaped Soroban events over the trailing ~14 days and
    reports those in neither `prices.pool_registry` nor the committed
    allow-list. That residual may be a venue we do not index at all. SushiSwap
    V3 was one: it traded unseen for months (task 0290).
@@ -50,7 +50,7 @@ event wraps the pool-level trade we already index.
 ### `prices-<env>-coverage-sweep-unclassified`
 
 - **Metric:** `Prices/Coverage` `UnclassifiedSwapEvents`, dimension
-  `Environment`. It is the sum of swap/trade-shaped events over the trailing
+  `Environment`. It is the sum of swap/trade/exchange-shaped events over the trailing
   14 days, from contracts on no list. `UnclassifiedSwapContracts` (the count of
   those contracts) is published beside it, and nothing alarms on it.
 - **Published on every run, `0` when clean** (task 0323). The alarm

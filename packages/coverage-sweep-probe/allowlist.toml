@@ -377,9 +377,9 @@ until = "0369"
 
 [[wasm]]
 hash = "4cbbec8e3604da9fb1115949ca737f5c26641a9b580974bd37c0980e7192b631"
-reason = "Curve StableSwap 3-coin pool (factory CC2DWZ5R…; USDC/USDT0/PYUSD, CCCIPCJD…), emits exchange; not indexed until 0369 registers the family"
+reason = "Curve StableSwap 3-coin pool (factory CC2DWZ5R…; USDC/USDT0/PYUSD, CCCIPCJD…), emits exchange; 0369 indexes 2-coin pools only, so this stays unindexed until 0370 decides n-coin support"
 task = "0360"
-until = "0369"
+until = "0370"
 
 # --- non-venue families (permanent, keyed by wasm) ----------------------------
 

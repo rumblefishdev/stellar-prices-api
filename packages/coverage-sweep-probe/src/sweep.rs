@@ -1,6 +1,6 @@
 //! The sweep query and the Rust-side subtraction of the allow-list (task 0100).
 //!
-//! One statement over BE's `soroban_events` (the swap/trade-shaped events of
+//! One statement over BE's `soroban_events` (the swap/trade/exchange-shaped events of
 //! the window) joined to `soroban_contracts` (strkey + wasm) and filtered
 //! against `prices.pool_registry`. The allow-list is subtracted afterwards in
 //! Rust, never in SQL: it stays out of the query text and is testable on its
@@ -14,7 +14,8 @@
 //!   Comet-style (`POOL`/`swap`) and routers carry the action in topic[1];
 //! - it matches `swap`, `trade` **and `exchange`** (task 0360): Curve
 //!   StableSwap pools name their trade `exchange`, so four unregistered Curve
-//!   pools (~$1.5M, 441 trades since 2026-11-12) never paged. Measured
+//!   pools (600 trades since 2026-10-22; one USDT0/USDC pool with ~$1.5M and
+//!   441 of them since 2026-11-12) never paged. Measured
 //!   2026-12-21 over the 14-day window: `exchange` adds exactly those four
 //!   contracts (206 events) and nothing else;
 //! - only `sym`/`string` topics may match: an Address strkey can spell `SWAP`
@@ -46,7 +47,7 @@ use crate::allowlist::AllowList;
 /// nothing.
 pub const SWEEP_WINDOW_LEDGERS: i64 = 221_178;
 
-/// One contract the query returned: a swap/trade emitter in the window that
+/// One contract the query returned: a swap/trade/exchange emitter in the window that
 /// is not in `pool_registry`.
 ///
 /// ⚠️ RowBinary is positional: the field order must equal the SELECT column

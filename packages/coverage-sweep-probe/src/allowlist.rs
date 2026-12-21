@@ -197,7 +197,8 @@ mod tests {
         assert_eq!(list.contract.len(), 55, "{list:?}");
         assert_eq!(list.wasm.len(), 3, "{list:?}");
         // One permanent family-wide entry, the non-venue family (0336), and the
-        // two temporary Curve StableSwap pool wasms (0360, until 0369). The
+        // two temporary Curve StableSwap pool wasms (0360: the 2-coin one until
+        // 0369, the 3-coin one until 0370). The
         // SushiSwap V3 (0290) and Comet BLND/USDC (0300) entries went in task
         // 0353, once both tasks had registered their pools.
         assert!(
@@ -211,7 +212,7 @@ mod tests {
             list.wasm
                 .iter()
                 .filter(|w| !w.not_a_venue)
-                .all(|w| w.until == "0369"),
+                .all(|w| w.until == "0369" || w.until == "0370"),
             "{list:?}"
         );
     }
@@ -456,14 +457,21 @@ mod tests {
     }
 
     #[test]
-    fn curve_pools_are_skipped_by_wasm_until_0369() {
+    fn curve_pools_are_skipped_by_wasm_until_their_tasks() {
         // Task 0360: the sweep matches `exchange`, so the unregistered Curve
-        // StableSwap pools would page. Both pool wasms are skipped until 0369
-        // registers the family; that task removes these entries.
+        // StableSwap pools would page. The 2-coin wasm is skipped until 0369
+        // registers those pools (and removes its entry); the 3-coin one until
+        // 0370 decides n-coin support, since 0369 indexes 2-coin pools only.
         let list = AllowList::embedded().unwrap();
-        for wasm in [
-            "a14b7606884d4a493145600c1538052ef7fbd3ab509302c0be54dbeb06c96984",
-            "4cbbec8e3604da9fb1115949ca737f5c26641a9b580974bd37c0980e7192b631",
+        for (wasm, until) in [
+            (
+                "a14b7606884d4a493145600c1538052ef7fbd3ab509302c0be54dbeb06c96984",
+                "0369",
+            ),
+            (
+                "4cbbec8e3604da9fb1115949ca737f5c26641a9b580974bd37c0980e7192b631",
+                "0370",
+            ),
         ] {
             assert_eq!(
                 list.match_row(
@@ -474,7 +482,7 @@ mod tests {
                 "{wasm}"
             );
             let entry = list.wasm.iter().find(|w| w.hash == wasm).expect(wasm);
-            assert_eq!(entry.until, "0369", "{wasm}");
+            assert_eq!(entry.until, until, "{wasm}");
         }
     }
 

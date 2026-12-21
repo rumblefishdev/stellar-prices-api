@@ -421,7 +421,7 @@ async fn string_typed_and_compound_actions_are_reported() {
 
 /// (2b) Curve StableSwap names its trade `exchange` (task 0360). An
 /// unregistered emitter of it is reported; a pool of either Curve pool wasm is
-/// subtracted by its `until = "0369"` entry. Topics are the real production row
+/// subtracted by its `[[wasm]]` entry (until 0369 / 0370). Topics are the real production row
 /// of pool `CDBO7EYI…` (sold and bought coin indexes after the trader).
 #[tokio::test]
 #[ignore = "requires ClickHouse (local 26.3.10.60; cargo test -- --ignored)"]

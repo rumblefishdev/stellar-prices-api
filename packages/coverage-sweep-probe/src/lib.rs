@@ -31,7 +31,7 @@ pub use sweep::{SweepReport, SweepRow};
 pub const METRIC_NAMESPACE: &str = "Prices/Coverage";
 /// Number of unclassified contracts in the window.
 pub const UNCLASSIFIED_SWAP_CONTRACTS: &str = "UnclassifiedSwapContracts";
-/// Sum of their swap/trade-shaped events in the window. The alarm watches this.
+/// Sum of their swap/trade/exchange-shaped events in the window. The alarm watches this.
 pub const UNCLASSIFIED_SWAP_EVENTS: &str = "UnclassifiedSwapEvents";
 /// Number of unlisted contracts whose wasm BE has not resolved yet
 /// ([`sweep::Partition::unresolved`]). No alarm: BE lag clears by the next run;
