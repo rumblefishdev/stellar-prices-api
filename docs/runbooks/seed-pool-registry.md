@@ -150,7 +150,8 @@ API returned a contract of an unexpected type — investigate before seeding it.
 
 `events-backfill --discover-pools` reads the AMM factory events in a ledger
 range from BE's `default.soroban_events` (Aquarius `add_pool`, Phoenix `create`,
-Soroswap `new_pair`, SushiSwap V3 `pool_created` — task 0290), runs them through the same `learn_factory` the live
+Soroswap `new_pair`, SushiSwap V3 `pool_created` — task 0290, Curve StableSwap
+`plain_pool_deployed` — task 0369), runs them through the same `learn_factory` the live
 processor uses, and writes **only the pools `prices.pool_registry` does not
 already hold**. No API key, no rewrite of existing rows, no candles. A re-run
 writes nothing.
@@ -229,6 +230,31 @@ filter**, so it learns every generation's pools, not just the live factory's —
 which is what this wider range is for: 99 SushiSwap pools have traded all-time
 and three of them come from an earlier factory generation that is still trading.
 Confirm with the same `FINAL` count below, then drop `--dry-run` to write.
+
+### Curve StableSwap (task 0369)
+
+Curve's pools come from one factory, `CC2DWZ5RDSC5BZKEDQ5BABNUATX5EFJ4GCOENDXULEDVBHH2OKXFKYS5`,
+whose first `plain_pool_deployed` is at ledger 65,080,640. Unlike the other
+factories, the Curve arm **checks the emitter**: the tool resolves that address
+to BE's `soroban_contracts.id` first (a WARN says so if it cannot, and then no
+Curve pool is learned), and a deploy from any other contract learns nothing.
+Only **2-coin** pools are learned; the 3-coin pool `CCCIPCJD…` is left out until
+task 0370. A deploy never overwrites a pool already in the registry.
+
+```bash
+# On the prod host, under tmux:
+read -rs CH_PW
+CLICKHOUSE_PASSWORD="$CH_PW" ~/events-backfill --discover-pools \
+  --start 65080000 --end <TIP> \
+  --clickhouse-url http://localhost:8123 --dry-run
+```
+
+Expected on 2026-12-21: `to_write=3 per_venue={"curve": 3}` (`CDBO7EYI…`,
+`CD3P4C5A…`, `CDGKGEF2…`), coins in each pool's own order. Run it up to the
+ledger of the release that ships the Curve arm: a pool deployed between `--end`
+and that release is seen by neither the old binary nor the new one's cold
+start, and only `prices-production-ledger-processor-unregistered-pool` would
+say so.
 
 ### Factory-less pools (task 0300)
 

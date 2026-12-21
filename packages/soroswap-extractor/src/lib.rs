@@ -30,8 +30,11 @@ use extractors_core::{
     ExtractError, ExtractResult, SorobanEventRow, SwapExtractor, TaggedValue, TradeRow, Venue,
 };
 
-/// A pool's two tokens, in the canonical (token0, token1) order its factory
-/// reports — Soroswap's `new_pair`, SushiSwap V3's `pool_created`.
+/// A pool's two tokens, in the (token0, token1) order its factory reports —
+/// the canonical order for Soroswap's `new_pair` and SushiSwap V3's
+/// `pool_created`, the pool's own coin order (coin 0, coin 1) for Curve's
+/// `plain_pool_deployed` (task 0369). Nothing relies on it being canonical:
+/// base and quote are picked by asset downstream.
 #[derive(Debug, Clone)]
 pub struct TokenPair {
     pub token0: String,

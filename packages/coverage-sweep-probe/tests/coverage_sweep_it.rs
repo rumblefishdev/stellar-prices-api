@@ -420,14 +420,15 @@ async fn string_typed_and_compound_actions_are_reported() {
 }
 
 /// (2b) Curve StableSwap names its trade `exchange` (task 0360). An
-/// unregistered emitter of it is reported; a pool of either Curve pool wasm is
-/// subtracted by its `[[wasm]]` entry (until 0369 / 0370). Topics are the real production row
-/// of pool `CDBO7EYI…` (sold and bought coin indexes after the trader).
+/// unregistered emitter of it is reported; a pool of the 3-coin Curve wasm is
+/// subtracted by its `[[wasm]]` entry (until 0370; the 2-coin pools are in
+/// pool_registry since 0369). Topics are the real production row of pool
+/// `CDBO7EYI…` (sold and bought coin indexes after the trader).
 #[tokio::test]
 #[ignore = "requires ClickHouse (local 26.3.10.60; cargo test -- --ignored)"]
 async fn an_exchange_event_is_reported_unless_its_curve_wasm_is_listed() {
     const CURVE_POOL_WASM: &str =
-        "a14b7606884d4a493145600c1538052ef7fbd3ab509302c0be54dbeb06c96984";
+        "4cbbec8e3604da9fb1115949ca737f5c26641a9b580974bd37c0980e7192b631";
     let exchange = r#"[{"type":"sym","value":"exchange"},{"type":"address","value":"CD5D72H4BGH5UNXUOPGCTK4WK5OJFJIK5UQLE4L3JLAPRUQYOACNFAVG"},{"type":"u32","value":0},{"type":"u32","value":1}]"#;
     let f = Fixture::new("exchange").await;
     let (other, curve) = (strkey(22), strkey(23));

@@ -67,6 +67,12 @@ impl Registries {
                             row.token1 = p.token1.clone();
                         }
                     }
+                    Venue::Curve => {
+                        if let Some(p) = self.curve.lookup(contract_id) {
+                            row.token0 = p.token0.clone();
+                            row.token1 = p.token1.clone();
+                        }
+                    }
                     // Tokens are inline in their swaps (task 0300 for Comet):
                     // venue only, blank tokens, pool_type 0.
                     Venue::Aquarius | Venue::Comet => {}
@@ -106,7 +112,7 @@ impl Registries {
     /// can seed a run that then keeps discovering). Rows with an unknown venue
     /// string are skipped.
     ///
-    /// A pair-backed row (Soroswap, SushiSwap) whose `token0`/`token1` are
+    /// A pair-backed row (Soroswap, SushiSwap, Curve) whose `token0`/`token1` are
     /// blank registers its VENUE but not its pair. Registering a blank pair
     /// would be worse than not loading the row at all: `contains()` would
     /// answer true, `classify_amm_groups` would clear `pair_unresolved`, and
@@ -137,7 +143,14 @@ impl Registries {
                         row.token1.clone(),
                     );
                 }
-                Venue::Soroswap | Venue::Sushiswap => {}
+                Venue::Curve if pair_complete => {
+                    self.curve.register(
+                        row.contract_id.clone(),
+                        row.token0.clone(),
+                        row.token1.clone(),
+                    );
+                }
+                Venue::Soroswap | Venue::Sushiswap | Venue::Curve => {}
                 Venue::Phoenix => match hex_decode32(&row.wasm_hash) {
                     Some(hash) => self.phoenix.register_with_wasm(
                         row.contract_id.clone(),
