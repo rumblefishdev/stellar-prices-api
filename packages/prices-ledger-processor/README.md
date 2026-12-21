@@ -67,12 +67,16 @@ One process, one runner: never beside the Lambda, two would race the cursor.
 - **The store is asked first, the public lake second.** A file the store does not
   have is read from the lake at once. A store that gives no answer (403, 5xx,
   timeout, connection error) fails the run; after two minutes of that it counts
-  as a miss, and runs read the lake until the store answers again. Such a run
-  asks the store for its first file only. The clock is in memory: a restart
-  starts it again.
+  as a miss, and runs read the lake until the store serves a whole run again.
+  Such a run asks the store for its first file only. The clock starts again only
+  after such a run, so one bad file after good ones reaches the lake too. It is
+  in memory: a restart starts it again.
 - **Limits:** 60 s a run, 10 s a metric send, 8 s a file read (1 s to connect,
   3 s an attempt, 6 s a call, 2 attempts). After failed runs the wait grows:
-  5, 10, then 20 s.
+  5, 10, then 20 s. A store that answers but does not help never reaches the
+  lake: a corrupt file fails every run as a decode error, and a store slower
+  than ~5 s a file cannot deliver a minute's 12 files in one run. Both stall the
+  service, as they stall the Lambda, and only an alarm on the lag sees it.
 - **Every 2 h** it loads the assets, the pools, the decimals and the `is_sac` set
   again, which the Lambda gets from its cold starts.
 - **Stop:** SIGTERM ends it after the run it is on, 70 s at most. Give the
@@ -81,7 +85,9 @@ One process, one runner: never beside the Lambda, two would race the cursor.
 - **The cursor must exist.** It is the Lambda's row, `ledger-processor`, in
   `prices.ingest_cursor`; the service never seeds one.
 
-Its environment, all required. A missing or empty value stops the start:
+Its environment, all required. A missing or empty value stops the start, and so
+does a bucket the store says it does not have (a store that gives no answer
+does not):
 
 | Var | Meaning |
 |-----|---------|

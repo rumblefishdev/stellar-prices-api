@@ -43,6 +43,13 @@ history:
     note: >
       1a built: the `serve` binary. Its rows over 26 hours equal production's,
       also under 39 kills and four kinds of store failure. Next: 1b.
+  - date: 2026-12-21
+    status: active
+    who: stkrolikiewicz
+    note: >
+      1a after the review of #465: the two-minute clock starts again only
+      after a run the store served whole, and `serve` stops at the start on a
+      bucket the store says it lacks.
 ---
 
 # The ledger processor runs without the explorer's bucket
@@ -185,8 +192,8 @@ Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. With the schedule of
   Lambda's behaviour is unchanged; the metrics of a run and the CloudWatch client
   moved to `metrics.rs`, so both send the same.
 - **Tests:** `tests/serve_loop.rs` (the loop, on paused time),
-  `tests/store_answers.rs` (403, 503, a silent store, 404, on a local HTTP stub)
-  and the rule's own. CI runs them in a new step with `--features aws`.
+  `tests/store_answers.rs` (403, 503, a silent store, 404, and the start's bucket
+  check, on a local HTTP stub) and the rule's own. CI runs them in a new step with `--features aws`.
 - **Evidence:** `notes/R-serve-against-production.md`.
 
 ### Design decisions
@@ -204,14 +211,28 @@ Emerged:
    to be right and would reset the two-minute clock.
 2. **`IngestionLagSeconds` is not in it.** That note puts it in the Lambda first,
    in a PR of its own. Until then nothing watches the service for a stall but
-   `rollup-freshness-1m`, so it must be there before 1e.
+   `rollup-freshness-1m`, so it must be there before 1e. It also replaces the
+   Lambda's `Errors` alarm: a failed run publishes no metric, so ClickHouse down
+   or a stalled store shows only in the logs (review of #465).
 3. **A missing bucket is an answer** (404), like a missing key: the lake is read at
-   once, with no two minutes. It comes from Step 2. A wrong `BUCKET_NAME` is then
-   seen only in `LakeFallbackReads`.
+   once, with no two minutes. It comes from Step 2. **At the start it stops the
+   service** (review of #465): a wrong `BUCKET_NAME` would otherwise read the lake
+   for ever, and an alarm on `LakeFallbackReads` would ring every run until 0691,
+   because the box's bucket stays empty until Galexie writes to it. A store that
+   gives no answer at the start is not a stop: that is the two-minute rule's case.
 4. **The store's region is a required setting** (`LEDGER_S3_REGION`): versitygw
    refuses a signature for any region but its own.
 5. **The service never seeds a cursor.** With an empty `prices.ingest_cursor` it
    does not start.
 6. **5 s after a run that moved nothing.** Each run reads the open minute again.
+7. **The clock starts again after a run the store served whole**, not on any
+   answer (review of #465). A failed run commits nothing, so the next asks for
+   the same files, and their answers held the clock at zero while a later file
+   never answered: one bad object stalled the service with no lake. Not on any
+   successful run: a run read from the lake would restart it, and a store down as
+   a whole would cost two minutes before every lake run. Not by an answer for the
+   key that started it: once the lake has served that key, it is never asked
+   again. Runs that fail for another reason (ClickHouse) leave the clock as it
+   is, so the store's next silence can go to the lake at once.
 
 For 1d: `stop_grace_period` over 70 s, and never beside the Lambda.
