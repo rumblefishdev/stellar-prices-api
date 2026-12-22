@@ -76,6 +76,12 @@ history:
       1e, first part: the rollback's schedule, disabled, in Compute, and its
       steps in the ledger-processor runbook. Not run yet. `IngestionLagSeconds`
       is on production since `prod-2026-12-22-3`, so the alarm on it can follow.
+  - date: 2026-12-22
+    status: active
+    who: stkrolikiewicz
+    note: >
+      1e, second part: the alarms `ingestion-stall` and `lake-fallback`, replayed
+      on 14.8 days of production metrics. The old five stay until 1f.
 ---
 
 # The ledger processor runs without the explorer's bucket
@@ -365,9 +371,8 @@ Emerged:
 
 ## `IngestionLagSeconds`, as built (2026-12-22)
 
-The metric of `notes/G-alarms-on-the-box.md`, and only the metric: the two alarms
-of that note are still proposed. The one on the lag comes at least one release
-after the metric, because missing data fires it.
+The metric of `notes/G-alarms-on-the-box.md`. The alarm on it comes one release
+after it, because missing data fires it.
 
 - **What it says:** now, minus the close time of the newest ledger read by the
   last run that succeeded. "Read" includes the ledgers of the open minute, which
@@ -381,8 +386,8 @@ after the metric, because missing data fires it.
   Lambda's role and the box's user may write to.
 - **Tests:** `tests/serve_loop.rs` (it grows over failed runs, nothing before the
   first success, the 30 s limit) and the Lambda's rule in `metrics.rs`.
-- **Not verified:** a datapoint in CloudWatch. The first release that carries it
-  shows the Lambda's; the service's comes with 1e.
+- **On production:** the Lambda's datapoints, since `prod-2026-12-22-3`. The
+  service's come with 1e.
 
 ### Design decisions
 

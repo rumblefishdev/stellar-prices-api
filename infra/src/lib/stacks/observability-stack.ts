@@ -24,6 +24,7 @@ import {
   livenessAlarmName,
   type ScheduledWorker,
 } from '../lambda-baseline.js';
+import { createIngestionAlarms } from '../ingestion-alarms.js';
 import {
   ingestDlqName,
   ingestQueueName,
@@ -1302,6 +1303,10 @@ export class ObservabilityStack extends cdk.Stack {
     );
     this.ledgerProcessorErrorAlarm.addAlarmAction(snsAction);
     this.ledgerProcessorErrorAlarm.addOkAction(snsAction);
+
+    // Task 0367, 1e: these two replace the lag, errors and DLQ alarms here, which
+    // go with the Lambda (1f).
+    createIngestionAlarms(this, config.envName, snsAction);
 
     // Task 0249 — the api-handler had no `Errors` alarm at all. On
     // 2026-09-02 an init panic (main.rs) failed 7 invocations in one 5-min
