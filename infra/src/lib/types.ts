@@ -1003,11 +1003,12 @@ export function validateConfig(config: EnvironmentConfig): void {
         `x402.payTo must be a Stellar account address (G… or M…, checksum included), got: "${x402.payTo}"`,
       );
     }
-    // Pubnet is stage 2 (task 0356's Future Work): it needs one deadline
-    // for the whole paid request, which does not exist yet.
-    if (x402.network !== 'stellar:testnet') {
+    if (
+      x402.network !== 'stellar:testnet' &&
+      x402.network !== 'stellar:pubnet'
+    ) {
       errors.push(
-        `x402.network must be "stellar:testnet" until stage 2 (task 0356's Future Work), got: "${x402.network}"`,
+        `x402.network must be "stellar:testnet" or "stellar:pubnet", got: "${x402.network}"`,
       );
     }
     for (const field of ['priceUsd', 'priceHeavyUsd'] as const) {
