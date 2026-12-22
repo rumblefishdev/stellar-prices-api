@@ -57,7 +57,11 @@ Production changes only through the release flow (task 0343). The code on
    the diff for removals and replacements, not only additions. Lambda
    `S3Key` hashes differ between build machines and mean nothing.
 
-3. Merge. `.github/workflows/deploy-production.yml` starts:
+3. Create every operator seed the release reads for the first time
+   ([§5](#5-ssm-seeds)), before the merge. CloudFormation resolves each SSM
+   read when it creates the change set, so a missing parameter fails the
+   deploy. Note each in the tag's GitHub Release, as in step 5.
+4. Merge. `.github/workflows/deploy-production.yml` starts:
    - `build`: the Lambdas, with CI's toolchain and script;
    - `deploy`: waits for the `production` environment's approval (any team
      member except whoever started the run), checks that the run can promote
@@ -69,7 +73,7 @@ Production changes only through the release flow (task 0343). The code on
      the commit is tagged `prod-YYYY-MM-DD` (`-2`, `-3` for another release
      the same day);
    - `release`: creates the tag's GitHub Release.
-4. Apply what is not branch state, from the release commit, and note each in
+5. Apply what is not branch state, from the release commit, and note each in
    the tag's GitHub Release (below).
 
 A failed run leaves `master` and the tags as they were. Fix forward with a
@@ -282,17 +286,19 @@ Follow the platform's fresh-account runbook:
   5. Publish the server's IPv4 to SSM (`/soroban/production/ch-ip`) and
      deploy the platform's DNS stack.
 
-When the platform is up, the account holds the five parameters this app reads.
-Its Compute stack publishes them:
+When the platform is up, the account holds the three parameters this app reads
+from it: the ledger bucket and its topic, which only the ledger-processor
+Lambda uses (task 0367 retires them with it). Its Compute stack publishes them:
 
 ```bash
 aws ssm get-parameters-by-path --path /platform/production --query 'Parameters[].Name'
-# /platform/production/ch-domain
 # /platform/production/ledger-events-topic-arn
 # /platform/production/stellar-ledger-data-bucket-name
 # /platform/production/stellar-ledger-data-bucket-arn
-# /platform/production/stellar-network-passphrase
 ```
+
+The ClickHouse host and the network passphrase are seeded into our own
+namespace in step 5.
 
 The platform also defines this app's ClickHouse users already: `prices_writer`,
 `prices_reader`, `prices_admin` and `dev_read`, in its
@@ -386,10 +392,19 @@ portal's Discord application. Register the application and create it as in
 
 ### 5. SSM seeds
 
-Three parameters the stacks or the running Lambdas read, and which CDK
+Five parameters the stacks or the running Lambdas read, and which CDK
 deliberately never creates:
 
 ```bash
+# ClickHouse host behind the platform's mTLS proxy (CH_DOMAIN of every Lambda),
+# and the network passphrase (the ledger processor's). Our own copies, so a
+# deploy does not depend on the platform's /platform/* (task 0367). Once the
+# platform no longer publishes ch-domain, give the host its Caddy proxy serves.
+aws ssm put-parameter --type String --name /prices/production/ch-domain \
+    --value "$(aws ssm get-parameter --name /platform/production/ch-domain --query Parameter.Value --output text)"
+aws ssm put-parameter --type String --name /prices/production/stellar-network-passphrase \
+    --value 'Public Global Stellar Network ; September 2015'
+
 # Ledger where live ingestion starts (a ledger sequence). The processor seeds its
 # durable cursor from it on the first cold start, then never reads it again.
 aws ssm put-parameter --type String --name /prices/production/ledger-processor/initial-cursor \
@@ -494,7 +509,8 @@ make -C infra destroy-production
 make -C infra destroy-cicd        # only if you deployed it
 aws secretsmanager delete-secret --force-delete-without-recovery --secret-id <each of the three>
 aws ssm delete-parameters --names /prices/production/ledger-processor/initial-cursor \
-    /prices/production/discord-guild-id /prices/production/min-account-age-minutes
+    /prices/production/discord-guild-id /prices/production/min-account-age-minutes \
+    /prices/production/ch-domain /prices/production/stellar-network-passphrase
 # only if you seeded Slack delivery:
 aws ssm delete-parameters --names /prices/production/slack-workspace-id /prices/production/slack-channel-id
 ```
@@ -536,19 +552,19 @@ namespaces but `Put`/`Delete` only under `/prices/*`.
 
 ### Inputs — `/platform/{env}/...` (the platform publishes, prices-api reads at deploy)
 
-| Key                                               | Value                                           |
-| ------------------------------------------------- | ----------------------------------------------- |
-| `/platform/{env}/ch-domain`                       | ClickHouse hostname behind the Caddy mTLS proxy |
-| `/platform/{env}/ledger-events-topic-arn`         | SNS topic fed by new ledger files               |
-| `/platform/{env}/stellar-ledger-data-bucket-name` | ledger bucket (read-only IAM grant)             |
-| `/platform/{env}/stellar-ledger-data-bucket-arn`  | same bucket, ARN form                           |
-| `/platform/{env}/stellar-network-passphrase`      | public network passphrase                       |
+| Key                                               | Value                               |
+| ------------------------------------------------- | ----------------------------------- |
+| `/platform/{env}/ledger-events-topic-arn`         | SNS topic fed by new ledger files   |
+| `/platform/{env}/stellar-ledger-data-bucket-name` | ledger bucket (read-only IAM grant) |
+| `/platform/{env}/stellar-ledger-data-bucket-arn`  | same bucket, ARN form               |
 
 ### Operator seeds — `/prices/{env}/...` (never created by CDK)
 
 | Key                                                    | Read by                                                |
 | ------------------------------------------------------ | ------------------------------------------------------ |
 | `/prices/{env}/ledger-processor/initial-cursor`        | Compute, at deploy (ledger-processor `INITIAL_CURSOR`) |
+| `/prices/{env}/ch-domain`                              | Compute and EventBridge, at deploy (`CH_DOMAIN`)       |
+| `/prices/{env}/stellar-network-passphrase`             | Compute, at deploy (`STELLAR_NETWORK_PASSPHRASE`)      |
 | `/prices/{env}/discord-guild-id`                       | api-handler, at runtime                                |
 | `/prices/{env}/min-account-age-minutes`                | api-handler, at runtime                                |
 | `/prices/{env}/slack-workspace-id`, `slack-channel-id` | Observability, at deploy (optional)                    |

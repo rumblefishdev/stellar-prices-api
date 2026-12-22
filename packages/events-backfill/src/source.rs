@@ -218,7 +218,7 @@ pub(crate) fn chunk_sql(contract_ids: &[i64], start: u32, end: u32) -> String {
 }
 
 /// Advisory registry-completeness probe (dry-run only). Counts events and distinct
-/// contracts in `[start, end]` that emitted a swap/trade-shaped event but are NOT
+/// contracts in `[start, end]` that emitted a swap/trade/exchange-shaped event but are NOT
 /// in the resolved registry id set — i.e. AMM activity the reprice would miss
 /// because the pool is absent from `prices.pool_registry` (its events are never
 /// even fetched by [`read_chunk`], so it produces no candle AND no
@@ -278,7 +278,7 @@ pub async fn count_unregistered_amm_emitters(
     Ok((seen.len() as u64, events_total))
 }
 
-/// One chunk of [`count_unregistered_amm_emitters`]: the swap/trade-shaped
+/// One chunk of [`count_unregistered_amm_emitters`]: the swap/trade/exchange-shaped
 /// emitters in `[chunk_start, chunk_end]` outside `contract_ids`. A pure
 /// function so the shapes it matches are pinned by a test. Interpolates only
 /// integers; no `SETTINGS` (the read runs under `readonly=1`).
@@ -306,7 +306,7 @@ pub(crate) fn unregistered_emitters_sql(
         "SELECT e.contract_id AS contract_id, count() AS events \
          FROM default.soroban_events e \
          WHERE e.ledger_sequence BETWEEN {chunk_start} AND {chunk_end} \
-           AND (e.signature IN ('swap', 'trade') \
+           AND (e.signature IN ('swap', 'trade', 'exchange') \
                 OR e.topics_xdr LIKE '%SoroswapPair%' \
                 OR (JSONExtractString(e.topics_xdr, 1, 'value') = 'POOL' \
                     AND JSONExtractString(e.topics_xdr, 2, 'value') = 'swap')) \
@@ -331,7 +331,9 @@ mod tests {
         let sql = unregistered_emitters_sql(1, 2, &[7, 9]);
         let sql = sql.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(sql.contains("BETWEEN 1 AND 2"));
-        assert!(sql.contains("e.signature IN ('swap', 'trade')"));
+        // Curve's `exchange` (task 0369). A superset, like `swap`: the 3-coin
+        // pool counts too, which this dry-run warning tolerates.
+        assert!(sql.contains("e.signature IN ('swap', 'trade', 'exchange')"));
         assert!(sql.contains("LIKE '%SoroswapPair%'"));
         assert!(sql.contains(
             "(JSONExtractString(e.topics_xdr, 1, 'value') = 'POOL' \

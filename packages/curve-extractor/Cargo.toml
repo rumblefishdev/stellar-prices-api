@@ -1,0 +1,13 @@
+[package]
+name = "curve-extractor"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+description = "Curve StableSwap 2-coin pool exchange extractor (task 0369)"
+
+[features]
+test-fixtures = []
+
+[dependencies]
+extractors-core = { path = "../extractors-core" }
+soroswap-extractor = { path = "../soroswap-extractor" }

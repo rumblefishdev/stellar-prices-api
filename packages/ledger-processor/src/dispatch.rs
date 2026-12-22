@@ -1,5 +1,6 @@
 use aquarius_extractor::AquariusPoolExtractor;
 use comet_extractor::CometPoolExtractor;
+use curve_extractor::CurveExchangeExtractor;
 use extractors_core::{
     ExtractError, SorobanEventRow, SwapExtractor, TradeRow, Venue, VenueRegistry,
 };
@@ -73,7 +74,7 @@ pub fn dispatch_phoenix(
     }
 }
 
-/// The two pair-backed venues' pool registries, carried as ONE argument with
+/// The pair-backed venues' pool registries, carried as ONE argument with
 /// NAMED fields.
 ///
 /// Both are a [`PairPoolRegistry`], so as two adjacent positional parameters
@@ -87,15 +88,17 @@ pub fn dispatch_phoenix(
 pub struct PairRegistries<'a> {
     pub soroswap: &'a PairPoolRegistry,
     pub sushiswap: &'a PairPoolRegistry,
+    /// Curve 2-coin pools (task 0369): coin 0 and coin 1 as `token0`/`token1`.
+    pub curve: &'a PairPoolRegistry,
 }
 
 /// Top-level dispatcher: routes events by venue, then by pool shape for Phoenix.
 ///
-/// Soroswap and SushiSwap require the pool→tokens registry to resolve token
-/// identities; an unresolved pool (created before the indexed window) yields no
+/// Soroswap, SushiSwap and Curve require the pool→tokens registry to resolve
+/// token identities; an unresolved pool (created before the indexed window) yields no
 /// trades rather than an error. Aquarius, Phoenix and Comet carry tokens inline.
 ///
-/// The two pair-backed venues keep SEPARATE registries so a contract_id can
+/// The pair-backed venues keep SEPARATE registries so a contract_id can
 /// never resolve to the wrong venue's tokens (task 0290); they arrive together
 /// in [`PairRegistries`], which names them rather than ordering them.
 pub fn dispatch(
@@ -126,6 +129,11 @@ pub fn dispatch(
         Some(Venue::Aquarius) => Ok(AquariusPoolExtractor.extract(rows)?.trades),
         // Tokens and amounts are inline in the swap's data map (task 0300).
         Some(Venue::Comet) => Ok(CometPoolExtractor.extract(rows)?.trades),
+        // Coins by index, resolved through the pool's pair (task 0369).
+        Some(Venue::Curve) => match pairs.curve.lookup(contract_id) {
+            Some(pair) => Ok(CurveExchangeExtractor::new(pair).extract(rows)?.trades),
+            None => Ok(vec![]),
+        },
         None => Ok(vec![]),
     }
 }
@@ -159,6 +167,7 @@ mod tests {
             PairRegistries {
                 soroswap: &PairPoolRegistry::new(),
                 sushiswap: &PairPoolRegistry::new(),
+                curve: &PairPoolRegistry::new(),
             },
         )
         .unwrap();
@@ -180,6 +189,7 @@ mod tests {
             PairRegistries {
                 soroswap: &PairPoolRegistry::new(),
                 sushiswap: &PairPoolRegistry::new(),
+                curve: &PairPoolRegistry::new(),
             },
         )
         .unwrap();
@@ -234,6 +244,7 @@ mod tests {
             PairRegistries {
                 soroswap: &PairPoolRegistry::new(),
                 sushiswap: &PairPoolRegistry::new(),
+                curve: &PairPoolRegistry::new(),
             },
         )
         .unwrap();
@@ -277,6 +288,7 @@ mod tests {
             PairRegistries {
                 soroswap: &PairPoolRegistry::new(),
                 sushiswap: &PairPoolRegistry::new(),
+                curve: &PairPoolRegistry::new(),
             },
         )
         .unwrap();
@@ -292,6 +304,49 @@ mod tests {
     }
 
     #[test]
+    fn dispatch_routes_a_curve_exchange_through_its_own_pair_registry() {
+        use curve_extractor::test_fixtures::{USDC, USDT0, USDT0_USDC_POOL, usdt0_to_usdc};
+        let venue_reg: VenueRegistry = [(USDT0_USDC_POOL.to_string(), Venue::Curve)].into();
+        let curve = PairPoolRegistry::from_fixture(&[(USDT0_USDC_POOL, USDT0, USDC)]);
+        // The same pool in the SushiSwap registry with the coins swapped: a
+        // Curve pool must never resolve through another venue's pair.
+        let sushiswap = PairPoolRegistry::from_fixture(&[(USDT0_USDC_POOL, USDC, USDT0)]);
+
+        let trades = dispatch(
+            &[usdt0_to_usdc()],
+            &venue_reg,
+            &PhoenixPoolRegistry::new(),
+            PairRegistries {
+                soroswap: &PairPoolRegistry::new(),
+                sushiswap: &sushiswap,
+                curve: &curve,
+            },
+        )
+        .unwrap();
+        assert_eq!(trades.len(), 1);
+        assert_eq!(trades[0].venue, Venue::Curve);
+        assert_eq!(
+            (trades[0].token_in.as_str(), trades[0].token_out.as_str()),
+            (USDT0, USDC)
+        );
+
+        // Venue-known but its pair not loaded: no trade, no error (the
+        // caller records it as unresolved).
+        let none = dispatch(
+            &[usdt0_to_usdc()],
+            &venue_reg,
+            &PhoenixPoolRegistry::new(),
+            PairRegistries {
+                soroswap: &PairPoolRegistry::new(),
+                sushiswap: &sushiswap,
+                curve: &PairPoolRegistry::new(),
+            },
+        )
+        .unwrap();
+        assert!(none.is_empty());
+    }
+
+    #[test]
     fn dispatch_empty_rows_returns_empty() {
         let phoenix_reg = phoenix_registry_both_wasm_variants();
         let venue_reg = venue_registry_phoenix(&[XLM_USDC_POOL]);
@@ -303,6 +358,7 @@ mod tests {
             PairRegistries {
                 soroswap: &PairPoolRegistry::new(),
                 sushiswap: &PairPoolRegistry::new(),
+                curve: &PairPoolRegistry::new(),
             },
         )
         .unwrap();

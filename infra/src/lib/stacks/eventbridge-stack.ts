@@ -276,10 +276,10 @@ export class EventBridgeStack extends cdk.Stack {
     // nothing else. It read BE's ledger bucket only for the ledger scan, which
     // task 0256 removed, so it holds no S3 grant.
     // -----------------------------------------------------------------
-    const base = `/platform/${env}`;
+    // Seeded by the operator (infra/README.md §5), as in Compute (task 0367).
     const chDomain = ssm.StringParameter.valueForStringParameter(
       this,
-      `${base}/ch-domain`,
+      `/prices/${env}/ch-domain`,
     );
 
     // Writes prices.assets → the same `ingestion`-class mTLS identity the
@@ -915,7 +915,7 @@ export class EventBridgeStack extends cdk.Stack {
     // -----------------------------------------------------------------
     // Coverage sweep probe (task 0100, layer 3 of the coverage model) + its
     // weekly target. Once a week it reads a trailing 14-day window of BE's
-    // `default.soroban_events` for swap/trade-shaped emitters, drops those in
+    // `default.soroban_events` for swap/trade/exchange-shaped emitters, drops those in
     // `prices.pool_registry` (SQL) and on the committed allow-list (Rust), logs
     // every remaining contract and publishes the residual to Prices/Coverage.
     // It REPORTS ONLY: it never registers anything (auto-registering a router

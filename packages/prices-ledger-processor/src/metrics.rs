@@ -21,10 +21,13 @@
 //! Same split as `enrichment-worker::metrics`: the mapping
 //! ([`write_latency_metrics`]) is a pure function compiled in every build, so it
 //! is unit-testable without the AWS SDK, while the actual [`publish`] is gated
-//! behind the `lambda` feature (it pulls `aws-sdk-cloudwatch`) and the default
+//! behind the `aws` feature (it pulls `aws-sdk-cloudwatch`) and the default
 //! build / prototype CLI never links it. Publish is best-effort: the Lambda logs
 //! a warning rather than failing the invocation, and it runs only after the
 //! cursor commit, so a CloudWatch outage can never redeliver a doorbell.
+
+use crate::object_fetcher::LakeRun;
+use crate::reconcile::RunStats;
 
 /// CloudWatch namespace for the ingest metrics. Matches the
 /// `cloudwatch:namespace` condition on the ledger-processor role's
@@ -54,7 +57,8 @@ pub const FORCED_PARTIAL_FLUSH: &str = "ForcedPartialFlushes";
 
 /// Trades a reconcile run dropped because they came from a contract shaped like
 /// a pool we index (Aquarius `trade`, Soroswap pair `swap`, Phoenix swap,
-/// SushiSwap V3 pool `swap`, Comet `POOL/swap` — task 0300) that is missing from
+/// SushiSwap V3 pool `swap`, Comet `POOL/swap` — task 0300, Curve 2-coin
+/// `exchange` — task 0369) that is missing from
 /// `prices.pool_registry` (task 0291).
 ///
 /// Emitted ONLY when non-zero, so the alarm on it is `>= 1` over
@@ -274,6 +278,65 @@ pub fn sac_candidates_unavailable_metrics(unavailable: bool) -> Vec<Metric> {
     }]
 }
 
+/// Every datapoint of one successful run, for one [`publish`]. Shared by the
+/// Lambda and `serve` (task 0367), so both feed the same alarms.
+pub fn run_metrics(stats: &RunStats, lake: &LakeRun, sac_candidates_loaded: bool) -> Vec<Metric> {
+    // Task 0125 — the candle-write latency.
+    let mut m = write_latency_metrics(stats.ch_write.clone());
+    // Task 0282 — the forced-progress escape hatch is the one path that
+    // re-creates the loss that fix exists to prevent, and it is invisible from
+    // outside: the run succeeds and the partial candle looks plausible.
+    m.extend(forced_partial_flush_metrics(stats.forced_partial_flush));
+    // Task 0291 — trades dropped because their pool is missing from
+    // `prices.pool_registry`. Silent otherwise: the run succeeds.
+    m.extend(unregistered_pool_event_metrics(
+        stats.unregistered_pool_events.values().sum(),
+    ));
+    // Task 0242 — trades skipped on a SAC no proof resolved, and a processor
+    // that runs without BE's `is_sac` set.
+    m.extend(sac_unproven_metrics(stats.sac_unproven_skipped));
+    m.extend(sac_candidates_unavailable_metrics(!sac_candidates_loaded));
+    // Task 0329 — trades dropped because a token's decimals did not resolve.
+    // Silent otherwise: the run succeeds without them.
+    m.extend(trades_missing_decimals_metrics(
+        stats.trades_missing_decimals,
+    ));
+    // Task 0366 — files this run read from the public lake, and its lake
+    // failures when it did not move.
+    m.extend(lake_fallback_read_metrics(lake.reads()));
+    m.extend(lake_gap_metrics(
+        lake.gaps(),
+        stats.end_cursor != stats.start_cursor,
+    ));
+    m
+}
+
+/// The CloudWatch client for [`publish`], bounded on purpose: the publish is
+/// best-effort, but without a timeout a stalled endpoint would hold the run
+/// loop, and that is ingestion lag, not a dropped metric. Worst case ~6 s
+/// (2 attempts x 3 s).
+///
+/// The bounds live on this client's own config, not on the shared `aws_cfg`, so
+/// they never apply to the S3 ledger downloads or to credential resolution.
+#[cfg(feature = "aws")]
+pub fn cloudwatch_client(aws_cfg: &aws_config::SdkConfig) -> aws_sdk_cloudwatch::Client {
+    use aws_sdk_cloudwatch::config::{Builder, retry::RetryConfig, timeout::TimeoutConfig};
+    use std::time::Duration;
+
+    aws_sdk_cloudwatch::Client::from_conf(
+        Builder::from(aws_cfg)
+            .timeout_config(
+                TimeoutConfig::builder()
+                    .connect_timeout(Duration::from_secs(1))
+                    .operation_attempt_timeout(Duration::from_secs(3))
+                    .operation_timeout(Duration::from_secs(6))
+                    .build(),
+            )
+            .retry_config(RetryConfig::standard().with_max_attempts(2))
+            .build(),
+    )
+}
+
 /// Publish `metrics` to CloudWatch under [`METRIC_NAMESPACE`], tagged with an
 /// `Environment` dimension. One `PutMetricData` call for the whole batch.
 ///
@@ -283,7 +346,7 @@ pub fn sac_candidates_unavailable_metrics(unavailable: bool) -> Vec<Metric> {
 ///
 /// A no-op on an empty slice: `PutMetricData` with no data is an API error, so
 /// an idle run must not reach the wire at all.
-#[cfg(feature = "lambda")]
+#[cfg(feature = "aws")]
 pub async fn publish(
     client: &aws_sdk_cloudwatch::Client,
     environment: &str,

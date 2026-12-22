@@ -2,13 +2,17 @@
 id: "0366"
 title: "FEATURE: the ledger processor falls back to the public lake"
 type: FEATURE
-status: active
+status: completed
 assignee: stkrolikiewicz
 related_adr: ["0007"]
 related_tasks: ["0365", "0359", "0364", "0367"]
 tags: ["ledger-processor", "galexie", "s3", "lake", "effort-small"]
 links:
   - https://github.com/rumblefishdev/soroban-block-explorer/tree/develop/lore/1-tasks/backlog/0685_RESEARCH_mainnet-ingestion-off-aws
+  - https://github.com/rumblefishdev/stellar-prices-api/pull/457
+  - https://github.com/rumblefishdev/stellar-prices-api/pull/459
+  - https://github.com/rumblefishdev/stellar-prices-api/pull/458
+  - https://github.com/rumblefishdev/stellar-prices-api/pull/462
 history:
   - date: 2026-12-14
     status: backlog
@@ -18,6 +22,15 @@ history:
     status: active
     who: stkrolikiewicz
     note: "Activated on a branch from research/0365 (this file is not on develop yet)."
+  - date: 2026-12-17
+    status: completed
+    who: stkrolikiewicz
+    note: >
+      In production in two releases: #458 (the fallback, 08:43 UTC) and #462
+      (the run and lake-read limits of #459, 13:27 UTC). 6 decisions, all
+      emerged; 77 tests in the crate. The lake was not read once in
+      production, so the fallback and its limits rest on the tests. What is
+      left of the bucket is 0367.
 ---
 
 # The ledger processor falls back to the public lake
@@ -52,10 +65,10 @@ equal. `sdex-backfill` already reads the lake.
       explorer's retention: the processor rows in both overviews, ADR 0007
       § Amendment (2026-12-15), the backup bullet and both risk rows (0364
       closed here, after #455 merged).
-- [ ] In production after #458's release and the release carrying #459:
+- [x] In production after #458's release and the release carrying #459:
       ingestion at the tip, no `treated as a gap` warnings,
       `LakeFallbackReads` absent or an occasional 1 at the tip, no `LakeGaps`
-      datapoints.
+      datapoints. Checked 2026-12-17, see "In production".
 
 ## Implementation Notes
 
@@ -88,6 +101,24 @@ equal. `sdex-backfill` already reads the lake.
   whole minute. On real lake files (65 ledgers from 52.0M, 58.5M, 62.46M and
   65.99M): with the budget spent, a run read the minute plus one ledger and
   moved the cursor to its end. 77 tests in the crate (+4).
+
+## In production (2026-12-17)
+
+| | After #458 (08:43 UTC) | After #462 (13:27 UTC) |
+| --- | --- | --- |
+| Window read | the first 15 minutes | the first 11 minutes, 128 runs |
+| Errors, throttles | 0 | 0 |
+| Run time, mean | ~850 ms | 704 ms (max 1,549 ms) |
+| Oldest message in `prices-ingest` | not read | 0 s |
+
+- At 13:41:48 UTC the processor logged ledger 66,044,716; Horizon's newest
+  ten seconds later was 66,044,718.
+- No `treated as a gap` line since 08:43 UTC. `LakeFallbackReads` and
+  `LakeGaps` do not exist in CloudWatch: neither was emitted once.
+- All ten `ledger-processor-*` alarms OK.
+- **Not shown by this:** the fallback, the 20 s run budget and the 8 s read
+  cut never ran in production, because the explorer's bucket had every file.
+  They rest on the tests above and on the lake reads of 0365.
 
 ## Design Decisions
 

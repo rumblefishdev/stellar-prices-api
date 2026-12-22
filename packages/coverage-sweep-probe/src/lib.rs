@@ -4,7 +4,7 @@
 //! - Layer 2 (`UnregisteredPoolEvents`, task 0291) counts trades the live
 //!   processor dropped from venues we index but pools we have not registered.
 //! - Layer 3, this crate, looks wider: once a week it finds every contract
-//!   that emits swap- or trade-shaped Soroban events and is neither in
+//!   that emits swap-, trade- or exchange-shaped Soroban events and is neither in
 //!   `prices.pool_registry` nor on the committed allow-list
 //!   (`allowlist.toml`). That residual may be a venue we do not index at all —
 //!   the SushiSwap V3 case (task 0290), which traded unseen for months.
@@ -31,7 +31,7 @@ pub use sweep::{SweepReport, SweepRow};
 pub const METRIC_NAMESPACE: &str = "Prices/Coverage";
 /// Number of unclassified contracts in the window.
 pub const UNCLASSIFIED_SWAP_CONTRACTS: &str = "UnclassifiedSwapContracts";
-/// Sum of their swap/trade-shaped events in the window. The alarm watches this.
+/// Sum of their swap/trade/exchange-shaped events in the window. The alarm watches this.
 pub const UNCLASSIFIED_SWAP_EVENTS: &str = "UnclassifiedSwapEvents";
 /// Number of unlisted contracts whose wasm BE has not resolved yet
 /// ([`sweep::Partition::unresolved`]). No alarm: BE lag clears by the next run;
