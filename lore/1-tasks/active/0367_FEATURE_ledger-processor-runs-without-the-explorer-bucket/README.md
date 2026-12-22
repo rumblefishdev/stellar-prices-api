@@ -111,7 +111,8 @@ Each sub-step in full: `notes/G-service-on-the-box.md`.
 - **1d.** The container in the explorer's Ansible role, pinned by digest.
 - **1e.** Cutover, with a rollback that can start the Lambda without the
   bucket: a temporary EventBridge schedule.
-- **1f.** Retire the Lambda path a week later, with Step 3b.
+- **1f.** Retire the Lambda path right after 1e, with Step 3b: no week of
+  waiting (decided 2026-12-21).
 
 ### Step 2: A missing primary source is a miss
 
