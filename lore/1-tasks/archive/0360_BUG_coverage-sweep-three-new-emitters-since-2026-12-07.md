@@ -2,10 +2,10 @@
 id: "0360"
 title: "coverage-sweep-unclassified: three swap emitters new since the 2026-12-07 run (an lx_swap router deployed twice, an OTC offer book)"
 type: BUG
-status: active
+status: completed
 assignee: okarcz
 related_adr: []
-related_tasks: ["0353", "0345", "0369"]
+related_tasks: ["0353", "0345", "0369", "0370", "0373", "0374"]
 tags: [layer-backend, priority-medium, effort-small, coverage-sweep, alarms]
 links:
   - "../active/0353_BUG_coverage-sweep-residual-untriaged-since-2026-11-09.md"
@@ -42,6 +42,17 @@ history:
       Curve StableSwap pools (factory CC2DWZ5R…), unregistered and invisible
       to the sweep because they emit `exchange`; the filter gains `exchange`
       in the same PR, Curve indexing goes to a backlog task.
+  - date: 2026-12-22
+    status: completed
+    who: okarcz
+    note: >
+      Closed. The six emitters listed and the sweep matching `exchange`
+      (#466) released with Curve (#469) in prod-2026-12-22 (#470,
+      09371349). Probe invoke 10:56 UTC: 26 rows, 26 allow-listed,
+      unclassified=0; the alarm went ALARM -> OK at 10:57:24 UTC, in ALARM
+      since 2026-11-09. Follow-ups spawned: 0373 (re-check CB3NZHYF and
+      CC3UY463 by 2027-03-31), 0374 (alarm description still says
+      swap/trade).
 ---
 
 # Three new swap emitters since the 2026-12-07 sweep
@@ -206,5 +217,49 @@ else on chain would be added.
       ("Triage (2026-12-10…)")
 - [x] Allow-list PR merged and released (#453, release #454,
       `prod-2026-12-10`)
-- [ ] Production invoke: `coverage sweep complete` with `unclassified=0`,
-      alarm OK (or any newer emitter recorded and handled the same way)
+- [x] Production invoke: `coverage sweep complete` with `unclassified=0`,
+      alarm OK (or any newer emitter recorded and handled the same way):
+      2026-12-22, after `prod-2026-12-22` (below)
+- [x] The 12-14 and 12-21 emitters (six) listed and the sweep matching
+      `exchange`: #466, released in `prod-2026-12-22`
+
+## Release and probe (2026-12-22)
+
+#466 shipped with [[0369]]'s #469 and [[0367]]'s #464/#465 in release #470
+(`09371349`, tag `prod-2026-12-22`, run 51036863680). Before the release the
+three Curve 2-coin pools were written to `pool_registry` (0369's rollout), so
+the 2-coin wasm `a14b7606…` no longer needed its `[[wasm]]` entry; the 3-coin
+`4cbbec8e…` keeps it until [[0370]].
+
+Probe invoke 2026-12-22 10:56 UTC (operator, `soroban-admin`): window
+65,907,938–66,129,116, `rows = 26`, `allowlisted = 26`, `unclassified = 0`,
+`unclassified_events = 0`, `unresolved = 0`.
+`prices-production-coverage-sweep-unclassified` went ALARM -> OK at
+10:57:24 UTC, in ALARM since 2026-11-09.
+
+## Design Decisions
+
+### From Plan
+
+1. **List by contract, one `[[contract]]` each** (operator, 2026-12-21): all
+   six emitters of the 12-14 and 12-21 runs, the order book included, in one
+   PR.
+2. **Curve is a venue task, not an allow-list entry** ([[0369]]); the sweep
+   matches `exchange` in the same PR, and two `[[wasm]]` entries with an
+   `until` keep the Curve pools out of the residual until they are indexed.
+
+### Emerged
+
+3. **The 3-coin Curve wasm's `until` is 0370, not 0369** (review of #466,
+   operator's decision): 0369 indexes 2-coin pools only.
+4. **Each allow-listed row logged at INFO** (`allow-listed swap emitter`,
+   review of #466): a `[[contract]]` entry hides a contract whatever it does;
+   the log line is how a re-check sees activity ([[0373]]).
+
+## Future Work
+
+- Re-check the launchpad `CB3NZHYF…` and the order book `CC3UY463…` by
+  2027-03-31: [[0373]].
+- The alarm description still says "swap/trade-shaped": [[0374]]. The note
+  above ("next Observability deploy") was wrong: #466 did not change the
+  description, so `prod-2026-12-22` shipped Observability without it.
