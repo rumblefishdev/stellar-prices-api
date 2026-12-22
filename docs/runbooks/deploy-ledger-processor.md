@@ -398,10 +398,11 @@ What to expect while it runs this way:
 - **It catches up slowly.** A run reads at most 32 ledgers and stores whole
   minutes. At 11 ledgers a minute that is two, so a gap closes in about its own
   length. Computed, not measured.
-- **A failing run pages late.** The handler reports it to SQS, and here there is
-  none: the DLQ alarms stay quiet, and `ledger-processor-errors` fires only if the
-  Lambda itself crashes or times out. Read the log for `reconcile failed`.
-  `rollup-freshness-1m` fires after about 15 minutes without candles.
+- **`prices-production-lake-fallback` fires** after about 15 minutes and stays on:
+  the lake is what the Lambda reads here.
+- **`prices-production-ingestion-stall` is the one to watch.** It covers a run that
+  fails, too. The DLQ alarms stay quiet, because the handler reports a failure to
+  SQS and here there is none.
 - **A deploy that changes the rule disables it again.** Check it after a Compute
   deploy:
 

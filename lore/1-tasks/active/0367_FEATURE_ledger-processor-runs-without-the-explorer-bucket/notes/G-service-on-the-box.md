@@ -89,7 +89,7 @@ Before it:
   `prices-production-ledger-processor-rollback`. It must be released before the
   window. The three inputs were parsed with the handler's `SqsEvent`
   (`aws_lambda_events` 0.16.1): one record, no records, an error.
-- Settle the alarms (below).
+- Release the two alarms (below). **Built on 2026-12-22.**
 - **Put an image that sends `IngestionLagSeconds` on the box.** The one pinned
   on 2026-12-22, of `prod-2026-12-22-2`, does not: the metric (#473) was merged
   after that release. Releasing it is not enough, because a release does not
@@ -122,7 +122,7 @@ The steps, and what to watch for: `docs/runbooks/deploy-ledger-processor.md`
 
 ### Alarms at the cutover
 
-`G-alarms-on-the-box.md` (proposed): two alarms on metrics the processor sends
+`G-alarms-on-the-box.md` (built): two alarms on metrics the processor sends
 itself replace the five that read Lambda and SQS.
 
 ## 1f. Retire the Lambda path
