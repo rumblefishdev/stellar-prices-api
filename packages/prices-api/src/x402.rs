@@ -84,8 +84,8 @@ pub struct Settings {
     /// `stellar:testnet` or `stellar:pubnet`: the network the USDC is paid on.
     pub network: String,
     pub facilitator_url: String,
-    /// The key sent to the facilitator as `Authorization: Bearer`; empty sends none.
-    pub api_key: String,
+    /// The key sent to the facilitator as `Authorization: Bearer`; `None` sends none.
+    pub api_key: Option<String>,
     /// USD for one `price` request, as a decimal.
     pub price_usd: String,
     /// USD for one `ohlcv` or `batch` request.
@@ -94,14 +94,14 @@ pub struct Settings {
     pub sandbox_assets: Vec<String>,
 }
 
-/// Redacts the API key.
+/// Says whether an API key is set, never the key: debug output ends up in logs.
 impl std::fmt::Debug for Settings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Settings")
             .field("pay_to", &self.pay_to)
             .field("network", &self.network)
             .field("facilitator_url", &self.facilitator_url)
-            .field("api_key", &"<redacted>")
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
             .field("price_usd", &self.price_usd)
             .field("price_heavy_usd", &self.price_heavy_usd)
             .field("sandbox_assets", &self.sandbox_assets)
@@ -130,7 +130,7 @@ impl Settings {
                 "X402_FACILITATOR_URL",
                 "https://x402-facilitator.sorobanscan.com",
             ),
-            api_key: var("X402_API_KEY", ""),
+            api_key: api_key_from(&var("X402_API_KEY", "")),
             price_usd: var("X402_PRICE_USD", "0.001"),
             price_heavy_usd: var("X402_PRICE_HEAVY_USD", "0.005"),
             sandbox_assets: var(
@@ -142,6 +142,14 @@ impl Settings {
             .filter(|asset| !asset.is_empty())
             .collect(),
         })
+    }
+}
+
+/// The API key from its text; an empty one is unset.
+fn api_key_from(text: &str) -> Option<String> {
+    match text.trim() {
+        "" => None,
+        key => Some(key.to_owned()),
     }
 }
 
@@ -158,7 +166,7 @@ pub async fn with_key_from_secret(
     let mut settings = settings?;
     if let Some(name) = name {
         match prices_clickhouse::mtls::fetch_secret_string(&name).await {
-            Ok(key) => settings.api_key = key.trim().to_owned(),
+            Ok(text) => settings.api_key = api_key_from(&text),
             Err(error) => {
                 tracing::error!(%error, "x402: no API key was read, payments go without one");
             }
@@ -207,8 +215,8 @@ fn routes(
     };
     let mut facilitator =
         Facilitator::new(&settings.facilitator_url)?.with_timeout(FACILITATOR_TIMEOUT);
-    if !settings.api_key.is_empty() {
-        facilitator = facilitator.with_api_key(&settings.api_key);
+    if let Some(key) = &settings.api_key {
+        facilitator = facilitator.with_api_key(key);
     }
     let mut gate = PaymentGate::lazy(facilitator).on_event(log);
     // The 402 and the catalog's listing name each route by this address.
@@ -452,6 +460,12 @@ mod tests {
     use super::*;
 
     const USDC: &str = "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
+
+    #[test]
+    fn an_empty_api_key_is_unset_and_a_set_one_is_trimmed() {
+        assert_eq!(api_key_from(" \n"), None);
+        assert_eq!(api_key_from("test-key\n").as_deref(), Some("test-key"));
+    }
 
     #[test]
     fn the_sandbox_sells_a_listed_asset_only_as_it_is_written() {

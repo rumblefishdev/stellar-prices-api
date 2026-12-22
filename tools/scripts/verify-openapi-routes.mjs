@@ -928,6 +928,45 @@ for (const [envVar, expected] of Object.entries(ELIGIBILITY_PARAMS)) {
   }
 }
 
+// --- 7c. Task 0368: the x402 facilitator's key is named, never inlined, and readable. ---
+// A drifted name or a missing grant builds and deploys clean; the paid routes
+// then send no key, and only an error in the log says so.
+{
+  const X402_SECRET = 'prices/production/x402-facilitator-api-key';
+  if (handlerEnv['X402_API_KEY_SECRET_NAME'] !== X402_SECRET) {
+    fail(
+      `error: the api-handler carries X402_API_KEY_SECRET_NAME=` +
+        `${JSON.stringify(handlerEnv['X402_API_KEY_SECRET_NAME'] ?? null)}, ` +
+        `expected ${JSON.stringify(X402_SECRET)}.`,
+      '  → the operator creates the secret under this name. ' +
+        '`x402ApiKeySecretName` in infra/src/lib/mtls.ts.',
+    );
+  }
+  if ('X402_API_KEY' in handlerEnv) {
+    fail(
+      'error: the api-handler carries X402_API_KEY.',
+      '  → the key itself never goes into a template; name its secret in ' +
+        '`X402_API_KEY_SECRET_NAME`.',
+    );
+  }
+  const grants = resourcesOfType(computeTemplate, 'AWS::IAM::Policy')
+    .flatMap(([, policy]) => policy.Properties?.PolicyDocument?.Statement ?? [])
+    .filter((st) => JSON.stringify(st.Resource).includes(`${X402_SECRET}-*`));
+  if (
+    grants.length !== 1 ||
+    grants[0].Effect !== 'Allow' ||
+    grants[0].Action !== 'secretsmanager:GetSecretValue'
+  ) {
+    fail(
+      'error: expected exactly one statement allowing only ' +
+        `\`secretsmanager:GetSecretValue\` on \`${X402_SECRET}-*\`, found ` +
+        `${JSON.stringify(grants)}.`,
+      '  → without it the api-handler cannot read the key. See ' +
+        '`ReadX402ApiKeySecret` in compute-stack.ts.',
+    );
+  }
+}
+
 // --- 8. Task 0309: an unmapped route answers 404, in the ErrorEnvelope shape. ---
 // API Gateway's own answer for a path or verb it does not map is `403 Missing
 // Authentication Token`, which a caller reads as a bad key. One gateway

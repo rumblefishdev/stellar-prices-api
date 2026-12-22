@@ -35,7 +35,7 @@ pub fn settings(facilitator: &MockFacilitator, network: &str) -> Settings {
         pay_to: PAY_TO.to_owned(),
         network: network.to_owned(),
         facilitator_url: facilitator.url.clone(),
-        api_key: String::new(),
+        api_key: None,
         price_usd: "0.001".to_owned(),
         price_heavy_usd: "0.005".to_owned(),
         sandbox_assets: vec!["native".to_owned(), USDC.to_owned()],

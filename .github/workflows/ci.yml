@@ -242,6 +242,9 @@ jobs:
       - run: cargo test --workspace
         env:
           CLICKHOUSE_URL: http://127.0.0.1:9
+      # The step above leaves out the tests behind `aws-mtls`: here, that the
+      # API starts when the x402 facilitator's key cannot be read (task 0368).
+      - run: cargo test -p prices-api --features aws-mtls --test x402
 
       # ---- ClickHouse integration tests (task 0275) ----
       #

@@ -206,17 +206,17 @@ async fn a_listed_asset_passes_the_sandbox_however_the_path_writes_it() {
 }
 
 #[tokio::test]
-async fn the_api_key_is_sent_with_a_payment_and_an_empty_one_is_not() {
+async fn the_facilitator_gets_the_api_key_only_when_one_is_set() {
     for (api_key, authorized) in [
         (
-            "a-test-key",
+            Some("a-test-key"),
             vec![("/verify".to_owned(), "Bearer a-test-key".to_owned())],
         ),
-        ("", vec![]),
+        (None, vec![]),
     ] {
         let facilitator = MockFacilitator::start().await;
         let settings = Settings {
-            api_key: api_key.to_owned(),
+            api_key: api_key.map(str::to_owned),
             ..settings(&facilitator, "stellar:testnet")
         };
         let seller = seller(Some(&settings), &config(&[]), AppState::without_ch());
@@ -242,14 +242,14 @@ async fn a_key_that_cannot_be_read_leaves_the_paid_routes_without_one() {
     let name = Some("prices/test/x402-facilitator-api-key".to_owned());
 
     let settings = with_key_from_secret(Some(settings), name).await;
-    assert_eq!(settings.unwrap().api_key, "");
+    assert_eq!(settings.unwrap().api_key, None);
 }
 
 #[tokio::test]
 async fn debug_output_does_not_show_the_api_key() {
     let facilitator = MockFacilitator::start().await;
     let settings = Settings {
-        api_key: "a-test-key".to_owned(),
+        api_key: Some("a-test-key".to_owned()),
         ..settings(&facilitator, "stellar:testnet")
     };
 
