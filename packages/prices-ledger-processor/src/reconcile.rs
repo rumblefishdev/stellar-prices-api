@@ -78,6 +78,13 @@ use crate::metrics::WriteLatency;
 use crate::object_fetcher::{FetchError, ObjectFetcher};
 use crate::sink::{CandleSink, SinkError};
 
+/// The live processor's time budget, for [`Reconciler::with_time_budget`]: past
+/// it a run ends at its last whole minute, never before one (task 0366). A third
+/// of the 60 s limit on one run (the Lambda's timeout, `serve`'s own), leaving
+/// room for one more read, the writes and the metric publish: a run commits its
+/// cursor only at its end, so one that outlives the limit saves nothing.
+pub const RUN_TIME_BUDGET: Duration = Duration::from_secs(20);
+
 #[derive(Debug, thiserror::Error)]
 pub enum ReconcileError {
     #[error("cursor error: {0}")]
@@ -230,8 +237,17 @@ where
         self
     }
 
-    /// One reconcile run for a LONG-RUNNING caller (the Lambda). Minutes the
-    /// run did not see the end of are held back for the next run.
+    /// Replace what a cold start loaded with a fresh load (task 0367): `serve`
+    /// runs for weeks, where the Lambda starts cold every ~2 h. Between runs
+    /// only. Nothing is lost with the old state: whatever it had not written yet
+    /// comes from ledgers the cursor has not passed, so the next run learns it
+    /// again.
+    pub async fn refresh(&self, assets: AssetRegistry, registries: Registries) {
+        *self.state.lock().await = initial_state(assets, registries);
+    }
+
+    /// One reconcile run for a LONG-RUNNING caller (the Lambda, `serve`).
+    /// Minutes the run did not see the end of are held back for the next run.
     pub async fn run(&self, max_iterations: usize) -> Result<RunStats, ReconcileError> {
         self.run_inner(max_iterations, false).await
     }

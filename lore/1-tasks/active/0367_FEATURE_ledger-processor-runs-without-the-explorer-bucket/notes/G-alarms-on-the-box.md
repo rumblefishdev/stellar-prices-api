@@ -108,7 +108,9 @@ minutes) the only minutes without a candle write were the 15 of 12-11.
 
 **The lake is 3-5 s behind the tip**, against 2-3 s for the explorer's bucket:
 median 3-4 s, p99 5 s, at most 8 s, over 4 × 1000 ledgers from 12-13 to 12-18
-(`LastModified` minus close time). So 60 s holds when the lake is the source.
+(`LastModified` minus close time). So 60 s holds when the lake is the source, as
+long as the lake itself does not stop, as it did later that day for over 84 minutes
+(`R-serve-against-production.md`).
 Older files cannot be measured this way: the lake re-uploads them every Sunday.
 
 **Nothing to learn from yet:** in 30 days no Lambda error, no failed run and an

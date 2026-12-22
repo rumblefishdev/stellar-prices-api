@@ -2,7 +2,7 @@
 //! anonymous reads in `us-east-2` work, and a missing file is a miss, not an
 //! error (the lake answers 404). A deleted primary bucket is a miss too, so a
 //! run goes on from the lake (task 0367).
-#![cfg(feature = "lambda")]
+#![cfg(feature = "aws")]
 
 use std::sync::Arc;
 use std::time::Duration;

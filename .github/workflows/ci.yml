@@ -242,6 +242,12 @@ jobs:
       - run: cargo test --workspace
         env:
           CLICKHOUSE_URL: http://127.0.0.1:9
+      # The store's S3 client sits behind `aws`, which no default build enables,
+      # so the step above neither runs `tests/store_answers.rs` nor builds the
+      # `serve` binary as its image does (task 0367).
+      - run: cargo test -p prices-ledger-processor --features aws
+        env:
+          CLICKHOUSE_URL: http://127.0.0.1:9
 
       # ---- ClickHouse integration tests (task 0275) ----
       #

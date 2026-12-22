@@ -15,26 +15,56 @@
 //! reconciler's call (`Reconciler::with_time_budget`): only it knows where a
 //! minute ends.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tracing::warn;
+use tokio::time::Instant;
+use tracing::{info, warn};
 
 use super::{FetchError, ObjectFetcher};
 
 /// What the second source did in the current run. The handler calls
-/// [`LakeRun::start`] before each run and reads the counts after it.
+/// [`LakeRun::start`] before each run and reads the counts after it. It also
+/// holds the two-minute clock, which spans runs.
 #[derive(Default)]
 pub struct LakeRun {
     reads: AtomicU64,
     gaps: AtomicU64,
+    /// Set by [`TwoMinuteRule`](super::TwoMinuteRule): the rest of this run
+    /// does not ask the first source.
+    lake_only: AtomicBool,
+    /// When the first source first gave no answer since the last run it served
+    /// whole ([`TwoMinuteRule`](super::TwoMinuteRule)).
+    pub(super) silent_since: Mutex<Option<Instant>>,
 }
 
 impl LakeRun {
     pub fn start(&self) {
         self.reads.store(0, Ordering::Relaxed);
         self.gaps.store(0, Ordering::Relaxed);
+        self.lake_only.store(false, Ordering::Relaxed);
+    }
+
+    pub(super) fn set_lake_only(&self) {
+        self.lake_only.store(true, Ordering::Relaxed);
+    }
+
+    pub(super) fn lake_only(&self) -> bool {
+        self.lake_only.load(Ordering::Relaxed)
+    }
+
+    /// After a run that succeeded. If the first source served all of it, the
+    /// two-minute clock starts again. A run read from the lake leaves it, so
+    /// while the source stays silent the next run goes to the lake at once.
+    pub fn succeeded(&self) {
+        if self.lake_only() {
+            return;
+        }
+        let mut silent_since = self.silent_since.lock().expect("no panic under the lock");
+        if let Some(since) = silent_since.take() {
+            info!(silent = ?since.elapsed(), "the store serves a whole run again");
+        }
     }
 
     /// Objects the second source served in this run (`LakeFallbackReads`).

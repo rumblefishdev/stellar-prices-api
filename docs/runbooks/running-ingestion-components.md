@@ -45,16 +45,16 @@ seam section.
 
 ## Component summary
 
-| Component                 | Kind                 | Writes                                                                                                                                                                  | How it runs                               | Built?       |
-| ------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------ |
-| `sdex-backfill`           | operator CLI         | `price_ohlcv_1m` (`sdex` + AMM sources), `assets`, `asset_decimals`, `oracle_prices`, `backfill_progress`, `pool_registry`, `unresolved_pools`, `backfill_sdex_ledgers` | manual, `--mode`/`--start`/`--end`        | ✅           |
-| `prices-ledger-processor` | Lambda / fixture CLI | `price_ohlcv_1m` (all sources), `oracle_prices`, `assets`, `asset_decimals`                                                                                             | SQS doorbell (prod) or `--cursor` (local) | ✅           |
-| `enrichment-worker`       | Lambda / CLI         | `price_ohlcv_1m` (`_usd` cols)                                                                                                                                          | scheduled (prod) or CLI (local)           | ✅ prototype |
-| `asset-discovery`         | scheduled Lambda     | `assets`, `asset_symbol`                                                                                                                                                | EventBridge `rate(1h)`                    | ✅           |
-| `oracle-worker`           | scheduled Lambda     | `oracle_prices`                                                                                                                                                         | EventBridge schedule                      | ✅           |
-| `supply-worker`           | scheduled Lambda     | `asset_supply`                                                                                                                                                          | EventBridge schedule                      | ✅           |
-| `cleanup-worker`          | scheduled Lambda     | TTL/partition maintenance                                                                                                                                               | EventBridge schedule                      | ✅           |
-| `prices-api`              | HTTP Lambda          | reads only                                                                                                                                                              | API Gateway (prod) or `serve` bin (local) | ✅           |
+| Component                 | Kind                           | Writes                                                                                                                                                                  | How it runs                                                                         | Built?       |
+| ------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------ |
+| `sdex-backfill`           | operator CLI                   | `price_ohlcv_1m` (`sdex` + AMM sources), `assets`, `asset_decimals`, `oracle_prices`, `backfill_progress`, `pool_registry`, `unresolved_pools`, `backfill_sdex_ledgers` | manual, `--mode`/`--start`/`--end`                                                  | ✅           |
+| `prices-ledger-processor` | Lambda / service / fixture CLI | `price_ohlcv_1m` (all sources), `oracle_prices`, `assets`, `asset_decimals`                                                                                             | SQS doorbell (prod), `serve` (the box, not in production yet) or `--cursor` (local) | ✅           |
+| `enrichment-worker`       | Lambda / CLI                   | `price_ohlcv_1m` (`_usd` cols)                                                                                                                                          | scheduled (prod) or CLI (local)                                                     | ✅ prototype |
+| `asset-discovery`         | scheduled Lambda               | `assets`, `asset_symbol`                                                                                                                                                | EventBridge `rate(1h)`                                                              | ✅           |
+| `oracle-worker`           | scheduled Lambda               | `oracle_prices`                                                                                                                                                         | EventBridge schedule                                                                | ✅           |
+| `supply-worker`           | scheduled Lambda               | `asset_supply`                                                                                                                                                          | EventBridge schedule                                                                | ✅           |
+| `cleanup-worker`          | scheduled Lambda               | TTL/partition maintenance                                                                                                                                               | EventBridge schedule                                                                | ✅           |
+| `prices-api`              | HTTP Lambda                    | reads only                                                                                                                                                              | API Gateway (prod) or `serve` bin (local)                                           | ✅           |
 
 ---
 
@@ -316,18 +316,21 @@ assets. Reconcile loop: read cursor → fetch next contiguous ledger → decode
 `reservedConcurrency = 1` keeps runs serial (the ordering guarantee).
 Configured by env, not flags:
 
-| Env              | Default                  | Meaning                                       |
-| ---------------- | ------------------------ | --------------------------------------------- |
-| `BUCKET_NAME`    | required                 | Galexie ledger bucket                         |
-| `INITIAL_CURSOR` | required (first boot)    | Ledger to resume from; run starts at cursor+1 |
-| `CURSOR_FILE`    | `/tmp/prices-cursor.txt` | Checkpoint file (**ephemeral** — see below)   |
-| `MAX_ITERATIONS` | 16                       | Max contiguous ledgers per invocation         |
+| Env              | Default               | Meaning                                                                       |
+| ---------------- | --------------------- | ----------------------------------------------------------------------------- |
+| `BUCKET_NAME`    | required              | Galexie ledger bucket                                                         |
+| `INITIAL_CURSOR` | required (first boot) | Seed, read only while `prices.ingest_cursor` is empty; run starts at cursor+1 |
+| `MAX_ITERATIONS` | 16 (production: 32)   | Max contiguous ledgers per invocation                                         |
 
-> ⚠️ The cursor is still a `/tmp` file (`StubFileCursor`), lost on cold
-> start — the durable ClickHouse-backed cursor is **task 0064**. Until
-> then, `INITIAL_CURSOR` re-seeds on a cold container, so set it carefully
-> and treat cursor durability as unsolved. Prod deploy of this Lambda is
-> **task 0066 / 0070**.
+The cursor is the row `ledger-processor` in `prices.ingest_cursor` (task 0064).
+
+**On the box (service, `--features aws --bin serve`, task 0367).** The same loop
+as a long-running process, reading the box store with the public lake behind it.
+**Not in production yet.** What it does on errors, its limits and its
+environment: [`prices-ledger-processor` README](../../packages/prices-ledger-processor/README.md#the-service-on-the-box-serve).
+
+> ⚠️ **Never run it beside the Lambda.** Both write from the same cursor, and
+> nothing in the code stops the second one.
 
 **Local (fixture CLI, `prices-cli`):** runs against on-disk fixtures or a
 local plaintext ClickHouse.
