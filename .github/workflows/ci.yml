@@ -50,6 +50,8 @@ jobs:
               # the env var is a pure-infra edit.
               - 'infra/src/lib/stacks/compute-stack.ts'
               - 'infra/src/lib/types.ts'
+              # It names the secrets `openapi:verify-routes` checks on the handler.
+              - 'infra/src/lib/mtls.ts'
               # `redocly` is a devDependency and this is the only job that runs
               # it. Without these, a PR that drops or bumps it merges green and
               # the failure lands on the next author to touch packages/**.

@@ -231,6 +231,25 @@ async fn the_facilitator_gets_the_api_key_only_when_one_is_set() {
     }
 }
 
+#[tokio::test]
+async fn a_key_no_header_can_carry_costs_the_payment_and_not_the_routes() {
+    let facilitator = MockFacilitator::start().await;
+    let settings = Settings {
+        api_key: Some("two\nlines".to_owned()),
+        ..settings(&facilitator, "stellar:testnet")
+    };
+    let seller = seller(Some(&settings), &config(&[]), AppState::without_ch());
+
+    let uri = "/x402/v1/assets/native/price";
+    let (unpaid, _, _) = send(&seller, request(uri, None, None)).await;
+    let (paid, _, _) = pay(&seller, uri, None).await;
+
+    assert_eq!(unpaid, StatusCode::PAYMENT_REQUIRED);
+    assert_eq!(paid, StatusCode::PAYMENT_REQUIRED);
+    // The payment never left: only the terms were asked for.
+    assert_eq!(facilitator.asked(), ["/supported"]);
+}
+
 /// No secrets extension listens here, so any read fails.
 #[cfg(feature = "aws-mtls")]
 #[tokio::test]
