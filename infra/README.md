@@ -518,6 +518,8 @@ Loading history is a separate, days-long operation. See
 ### Tear-down
 
 ```bash
+# only if the box's metrics user has an access key: delete it first
+aws iam list-access-keys --user-name prices-production-ledger-processor-box
 make -C infra destroy-production
 make -C infra destroy-cicd        # only if you deployed it
 aws secretsmanager delete-secret --force-delete-without-recovery --secret-id <each of the three>
@@ -650,6 +652,21 @@ restored to the committed value by the next deploy. That last one bites the
 OAuth bundle: its `redirect_uri` is re-pointed by hand whenever the backend's
 hostname changes (it did on 2026-08-31, task 0194). Rotating a certificate is
 `aws secretsmanager put-secret-value` on the same name. No deploy is needed.
+
+## The box's metrics user
+
+`Prices-{env}-Compute` creates the IAM user `prices-{env}-ledger-processor-box`
+for the ledger processor's service on ch-prod-01 (task 0367). It can publish
+metrics to `Prices/Ingest` and nothing else.
+
+CDK creates the user, never its access key. An operator makes the key when the
+box first needs it (0367, step 1d) and puts it straight into the box's secrets.
+A user without a key can do nothing.
+
+- **To rotate:** a user can hold two keys. Create the second, switch the box to
+  it, check that `Prices/Ingest` still gets data, then delete the first.
+- **To remove the user** (a tear-down, or a rename): delete its keys first, or
+  CloudFormation cannot delete it.
 
 ## The portal's usage-plan handshake
 

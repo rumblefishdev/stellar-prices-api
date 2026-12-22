@@ -96,7 +96,7 @@ does not):
 | `LEDGER_S3_REGION` | the region the **store** runs as, not AWS's. versitygw's default is `us-east-1`, and it answers 400 to a request signed for another |
 | `LEDGER_S3_ACCESS_KEY_ID`, `LEDGER_S3_SECRET_ACCESS_KEY` | keys for the store only |
 | `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` | ClickHouse over plain HTTP |
-| `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | CloudWatch only (`PutMetricData`) |
+| `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | CloudWatch only (`PutMetricData`): a key of the user in [`infra/README.md`](../../infra/README.md#the-boxs-metrics-user) |
 
 Optional: `SOROBAN_RPC_URL`, with the Lambda's default, and `RUST_LOG`.
 

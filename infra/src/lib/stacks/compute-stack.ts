@@ -12,6 +12,10 @@ import type { Construct } from 'constructs';
 
 import type { EnvironmentConfig } from '../types.js';
 import {
+  createBoxMetricsUser,
+  publishIngestMetrics,
+} from '../ingest-metrics.js';
+import {
   PRICES_LAMBDA_LOG_REMOVAL_POLICY,
   PRICES_LAMBDA_LOG_RETENTION,
   createPricesLambdaRole,
@@ -472,21 +476,9 @@ export class ComputeStack extends cdk.Stack {
       );
     }
 
-    this.ledgerProcessorRole.addToPrincipalPolicy(
-      new iam.PolicyStatement({
-        sid: 'PublishIngestMetrics',
-        actions: ['cloudwatch:PutMetricData'],
-        resources: ['*'],
-        conditions: {
-          // MUST equal `METRIC_NAMESPACE` in
-          // packages/prices-ledger-processor/src/metrics.rs — a mismatch makes
-          // every publish fail with AccessDenied and the dashboard widget stays
-          // empty forever with nothing failing loudly (task 0125). The previous
-          // value, `PricesApi/LedgerProcessor`, was never published to.
-          StringEquals: { 'cloudwatch:namespace': 'Prices/Ingest' },
-        },
-      }),
-    );
+    this.ledgerProcessorRole.addToPrincipalPolicy(publishIngestMetrics());
+    // The same grant for the processor on the box (task 0367, step 1c).
+    createBoxMetricsUser(this, config.envName);
     this.ledgerProcessorRole.addToPrincipalPolicy(
       new iam.PolicyStatement({
         sid: 'XRayWrite',
