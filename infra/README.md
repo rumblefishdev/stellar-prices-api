@@ -72,7 +72,20 @@ Production changes only through the release flow (task 0343). The code on
    - only if all of that succeeded: `master` fast-forwards to the commit and
      the commit is tagged `prod-YYYY-MM-DD` (`-2`, `-3` for another release
      the same day);
-   - `release`: creates the tag's GitHub Release.
+   - `release`: creates the tag's GitHub Release;
+   - `box-image`: builds the ledger processor's image for the box (task 0367)
+     and pushes it to GHCR, tagged with the release tag and the commit. The
+     run's summary prints its digest, which the box pins. A release merged
+     meanwhile waits for this job: the run holds the concurrency group until
+     it ends.
+
+   If `box-image` fails (a GHCR outage, the timeout), the release is deployed
+   and tagged with no image. "Re-run failed jobs" on that run builds it again:
+   `deploy` is not run again, and its tag is kept, so this deploys nothing
+   (unlike the re-run warned about below). If it fails because the
+   package is not public, make the package public once in its settings
+   (Package settings → Change visibility), then re-run it the same way.
+
 5. Apply what is not branch state, from the release commit, and note each in
    the tag's GitHub Release (below).
 

@@ -100,6 +100,19 @@ does not):
 
 Optional: `SOROBAN_RPC_URL`, with the Lambda's default, and `RUST_LOG`.
 
+**The image.** [`Dockerfile`](Dockerfile), linux/amd64, runs as an unprivileged
+user. A release builds it after its deploy (`deploy-production.yml`, job
+`box-image`) and pushes it to the public package
+`ghcr.io/rumblefishdev/stellar-prices-api/prices-ledger-processor`, tagged with
+the release tag and the commit. The box pins the digest the job prints, never a
+tag. Public: no secret and no setting goes into the image. CI builds it on
+every PR that runs the Rust job, without pushing it. To build it by hand,
+from the repository root:
+
+```bash
+docker build --platform linux/amd64 -f packages/prices-ledger-processor/Dockerfile .
+```
+
 ## Event contract (the Lambda)
 
 Doorbells reach the Lambda via **SNS fan-out** (2026-06-10 cross-team decision):

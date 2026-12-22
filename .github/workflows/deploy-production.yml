@@ -21,6 +21,10 @@ name: Deploy Production
 #     run leaves `master` and the tags as they were.
 #   • Job `release` then creates the tag's GitHub Release, where the manual
 #     steps of the release are recorded.
+#   • Job `box-image`, also after the deploy: the ledger processor's image for
+#     the box (task 0367), pushed to GHCR. So only an approved release that
+#     deployed gets an image, and the image of a tag is the code that tag
+#     deployed.
 #
 # The promote steps sit inside `deploy`, not in a job of their own: the deploy
 # key is a `production` environment secret, and a second job naming that
@@ -254,3 +258,55 @@ jobs:
             echo "None yet. Append one line per step applied from this commit outside CI (portal upload, ClickHouse schema apply, data repair): what, when (UTC), who."
           } > notes.md
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md
+
+  # The ledger processor as a service on the box (task 0367, 1b). x86_64, as
+  # ch-prod-01 is; the Lambdas above are arm64. Tagged with the release tag and
+  # the commit; the box pins the digest printed below, never a tag. The package
+  # is public, as this repository is: never put a secret or a setting into the
+  # image. No `environment`: `deploy` before it had the approval, and this
+  # token is the only secret it needs.
+  box-image:
+    name: Box image → GHCR
+    needs: deploy
+    runs-on: ubuntu-24.04
+    # A cold build takes minutes; a hung one must not hold the release's
+    # concurrency group for GitHub's 6 h.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/rumblefishdev/stellar-prices-api/prices-ledger-processor
+    steps:
+      - uses: actions/checkout@v4
+      # No layer cache: every release changes the sources, so cargo would
+      # still build from cold.
+      - name: Build, push, print the digest
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.deploy.outputs.tag }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # The source label links the package to this repository.
+          docker build --platform linux/amd64 -f packages/prices-ledger-processor/Dockerfile \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:$TAG" .
+          docker push --all-tags "$IMAGE"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")"
+          {
+            echo '### Box image: prices-ledger-processor'
+            echo 'Pin the digest on the box, never a tag.'
+            echo '```'
+            echo "$digest"
+            echo '```'
+            echo "Release \`$TAG\`, commit \`$GITHUB_SHA\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+          # A new package may start private (the organization's default
+          # decides), and the box pulls with no token. Asked as the box asks.
+          docker logout ghcr.io
+          if ! docker manifest inspect "$digest" >/dev/null; then
+            echo "::error::the package is not public: make it public once in its settings, then re-run this job"
+            exit 1
+          fi
