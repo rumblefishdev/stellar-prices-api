@@ -67,12 +67,13 @@ KEY=${STELLAR_PRICES_API_KEY:-$(sed -n 's/^\(export \)*STELLAR_PRICES_API_KEY=//
 prices. Tell the user there is no key, offer the ways in that fit the request,
 each with what it costs, and wait for their choice:
 
-1. **The stellar-x402 connector**, when `call_paid_http` is among your tools:
-   you pay per request while you chat, from 0.001 USDC a request, real
-   money. Put it first when it is set to mainnet. See [With the stellar-x402 MCP tools](#with-the-stellar-x402-mcp-tools).
+1. **The stellar-x402 connector**, when `call_paid_http` is among your tools and
+   its description says it pays on Stellar mainnet: you pay per request while
+   you chat, from 0.001 USDC a request, real money. Put it first. See [With the stellar-x402 MCP tools](#with-the-stellar-x402-mcp-tools).
 2. **A free API key**: every asset and route, 100,000 requests a month, about a
    minute through Discord. See [Get a free API key](#get-a-free-api-key).
-3. **Setting up the connector**, when `call_paid_http` is not among your tools:
+3. **Setting up the connector**, when no `call_paid_http` among your tools pays on
+   mainnet (one on testnet cannot pay here; mainnet's is added beside it):
    the user adds the stellar-x402 MCP server to Claude Desktop once, then you
    pay per request while you chat. See
    [Setting the connector up](#with-the-stellar-x402-mcp-tools).
@@ -123,7 +124,7 @@ Three routes have a keyless twin under `https://prices-api.sorobanscan.com/x402/
 The caller pays each request in USDC through [x402](https://www.x402.org): the
 first answer is `402` with the terms, the paid retry gets the data, and the
 [stellar-x402 facilitator](https://sorobanscan.com/api/x402-facilitator/) settles the
-payment on Stellar. No key, no account, no XLM for fees.
+payment on Stellar. No key, no account with us, no XLM for fees.
 
 | Route                            | USDC  |
 | -------------------------------- | ----- |
@@ -139,9 +140,15 @@ payer's last transaction on a block explorer before paying again.
 
 **Ask before paying.** Before the first payment, tell the user what the task costs: each paid request, and the total when there is more than one. Then wait for a yes. Later payments in the same conversation need no new yes.
 
-**The payer** is a Stellar mainnet account with a USDC trustline and some USDC. The
+**The payer** is a Stellar mainnet account with a USDC trustline and some USDC. A
+user who has none makes one in a wallet, or in
+[Stellar Lab](https://lab.stellar.org) set to mainnet: create a key pair, send
+the account a few XLM (the network locks 1 XLM for the account and 0.5 for the
+trustline), add a trustline to
+`USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`, then send it USDC
+on Stellar. The setup in the
 [agentic-payments skill](https://skills.stellar.org/skills/agentic-payments/SKILL.md)
-sets one up. Its secret key stays with the user: they put it in the MCP
+makes a testnet account, which cannot pay here. The payer's secret key stays with the user: they put it in the MCP
 server's config, or in `STELLAR_SECRET_KEY` for the script, themselves. Never
 ask for it in the chat, and never print, log or commit it. Use one that holds
 only what the user is willing to spend.
@@ -155,6 +162,9 @@ When the user chose the connector and said yes, and your tools include `call_pai
 1. `search_resources` with a query such as `price of a Stellar asset`. Take the
    item whose `resource` is `https://prices-api.sorobanscan.com/x402/v1/assets/:/price`
    (`:` stands for the asset), or the `ohlcv` or `prices/batch` one.
+   The catalog lists a route only after its first payment on mainnet. When it is
+   not there, do not take another seller's: check the price with `get_resource`
+   on the address below, then pay with `call_paid_http` without `listing`.
 2. `call_paid_http` with `url` set to the concrete address, e.g.
    `https://prices-api.sorobanscan.com/x402/v1/assets/native/price`, `method`
    `GET`, and that item as `listing`, whole and unchanged (a trimmed item is
@@ -171,7 +181,8 @@ least `50000`.
 
 **Setting the connector up.** Without `call_paid_http`, the user sets the
 connector up once, in Claude Desktop: clone its `develop` branch (`git clone -b develop https://github.com/rumblefishdev/stellar-x402`; the default branch does not have these tools yet), build `apps/mcp-local`, and add
-it to `claude_desktop_config.json` with `STELLAR_X402_NETWORK` set to
+it to `claude_desktop_config.json` with `STELLAR_X402_DISCOVERY_URL` set to
+`https://x402-facilitator.sorobanscan.com`, `STELLAR_X402_NETWORK` set to
 `stellar:pubnet`, the `https` URL of a mainnet Soroban RPC in
 `STELLAR_X402_RPC_URL`, the payer's secret in `STELLAR_X402_SECRET_KEY`, a `STELLAR_X402_MAX_PER_CALL` of at least `50000` and
 a `STELLAR_X402_DAILY_BUDGET`. Then they quit Claude Desktop fully and start it
@@ -425,7 +436,6 @@ done
 | 400         | `{"code": "invalid_id" \| "invalid_query" \| "invalid_body", "message": ...}` | `message` names the bad parameter. Fix it; do not retry as-is.                                                                                                                     |
 | 403         | `{"message": "Forbidden"}`                                                    | Missing, wrong or disabled key. Check the key is set and sent as `x-api-key`. Do not suggest Regenerate. No 401 in production.                                                     |
 | 402         | Terms in the `PAYMENT-REQUIRED` header                                        | Only on `/x402/v1`: the request's price. An x402 client pays it and retries. One that carries a `PAYMENT-RESPONSE` may still settle; without one it was refused: read its `error`. |
-| 403         | `{"code": "sandbox_scope", "message": ...}`                                   | Only on `/x402/v1` of an environment that takes testnet USDC. Not settled.                                                                                                         |
 | 404         | `{"code": "not_found", "message": ...}`                                       | Unknown asset, one not priced yet, or a wrong path (`"no such route"`). Try `?search=`.                                                                                            |
 | 429         | `{"message": "Too Many Requests"}`                                            | Over 1 request/second. There is no `Retry-After` header: wait at least 1 s and retry.                                                                                              |
 | 429         | `{"message": "Limit Exceeded"}`                                               | Monthly quota spent. Retrying does not help; it resets on the 1st at 00:00 UTC.                                                                                                    |
