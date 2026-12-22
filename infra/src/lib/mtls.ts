@@ -163,8 +163,7 @@ export function hubTokenSecretName(envName: string): string {
  * x402 facilitator — the value `X402_API_KEY_SECRET_NAME` resolves to at Lambda
  * runtime (see `packages/prices-api/src/x402.rs`). The secret's whole text is
  * the key, not JSON. Created out-of-band by the operator, never by CDK, as
- * {@link portalOauthSecretName} is, and before the deploy: the handler does not
- * start without it.
+ * {@link portalOauthSecretName} is; without it payments go without a key.
  *
  *   x402ApiKeySecretName('production')
  *     === 'prices/production/x402-facilitator-api-key'

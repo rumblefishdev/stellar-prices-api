@@ -58,7 +58,6 @@ async fn main() {
         std::env::var("X402_API_KEY_SECRET_NAME").ok(),
     );
     let (state, x402) = tokio::join!(state, x402);
-    let x402 = x402.expect("failed to read the x402 facilitator's API key at cold start");
     // The resource guard goes on last, over the paid routes too (task 0357).
     let app = prices_api::x402::mount(app(&config, state.clone()), x402.as_ref(), &config, state)
         .layer(axum::middleware::from_fn(within_its_resource));

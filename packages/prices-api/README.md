@@ -52,7 +52,7 @@ turned into a `4xx`, and so never charged for.
 
 On the Lambda no secret value is an environment variable: CDK sets `X402_API_KEY_SECRET_NAME`
 instead, the name of the Secrets Manager secret whose text is the key, read at cold start. If it
-cannot be read, the Lambda does not start, as with its mTLS bundle.
+cannot be read, an error is logged and payments go without a key.
 
 Locally, with no ClickHouse needed to see the terms:
 

@@ -625,9 +625,9 @@ hostname changes (it did on 2026-08-31, task 0194). Rotating a certificate is
 An environment with paid routes (`x402` in its config) needs one more secret:
 `prices/{env}/x402-facilitator-api-key`, the API key the paid routes send to the
 x402 facilitator. Its whole text is the key, not JSON, and the operator creates
-it like the others, **before** the deploy: the api-handler reads it at cold start
-and does not start without it, so every route would be down. Running
-environments take a new value only after a recycle.
+it like the others. The api-handler reads it at cold start, so running
+environments take a new value only after a recycle. Without it an error is
+logged and payments go without a key.
 
 ## The portal's usage-plan handshake
 

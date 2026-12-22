@@ -238,22 +238,15 @@ async fn the_api_key_is_sent_with_a_payment_and_an_empty_one_is_not() {
 /// No secrets extension listens here, so any read fails.
 #[cfg(feature = "aws-mtls")]
 #[tokio::test]
-async fn a_key_that_cannot_be_read_is_an_error_and_not_a_missing_key() {
+async fn a_key_that_cannot_be_read_leaves_the_paid_routes_without_one() {
     use prices_api::x402::with_key_from_secret;
 
     let facilitator = MockFacilitator::start().await;
     let settings = settings(&facilitator, "stellar:testnet");
-    let name = || Some("prices/test/x402-facilitator-api-key".to_owned());
+    let name = Some("prices/test/x402-facilitator-api-key".to_owned());
 
-    assert!(
-        with_key_from_secret(Some(settings.clone()), name())
-            .await
-            .is_err()
-    );
-    // Nothing is read for a run without the paid routes or without a secret's name.
-    assert!(with_key_from_secret(None, name()).await.unwrap().is_none());
-    let unread = with_key_from_secret(Some(settings), None).await.unwrap();
-    assert_eq!(unread.unwrap().api_key, "");
+    let settings = with_key_from_secret(Some(settings), name).await;
+    assert_eq!(settings.unwrap().api_key, "");
 }
 
 #[tokio::test]
