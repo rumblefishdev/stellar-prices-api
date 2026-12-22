@@ -557,14 +557,15 @@ never charged: [`packages/prices-api/README.md`](../packages/prices-api/README.m
 List all tracked assets with metadata and current price.
 
 **Query parameters:**
-| Param | Type | Default | Description |
-|-------|------|---------|-------------|
-| `type` | string | all | Filter: `classic`, `soroban`, or `all` |
-| `search` | string | — | Search by asset code (prefix match) |
-| `sort` | string | `volume_24h` | Sort by: `price`, `volume_24h`, `change_24h`, `code` |
-| `order` | string | `desc` | `asc` or `desc` |
-| `cursor` | string | — | Pagination cursor (Base64-encoded, see below) |
-| `limit` | int | 50 | Max 200 |
+
+| Param    | Type   | Default      | Description                                          |
+| -------- | ------ | ------------ | ---------------------------------------------------- |
+| `type`   | string | all          | Filter: `classic`, `soroban`, or `all`               |
+| `search` | string | —            | Search by asset code (prefix match)                  |
+| `sort`   | string | `volume_24h` | Sort by: `price`, `volume_24h`, `change_24h`, `code` |
+| `order`  | string | `desc`       | `asc` or `desc`                                      |
+| `cursor` | string | —            | Pagination cursor (Base64-encoded, see below)        |
+| `limit`  | int    | 50           | Max 200                                              |
 
 **Cursor pagination mechanism:**
 
@@ -672,24 +673,26 @@ answers as itself, and an address we do not hold answers `404`.
 Historical OHLCV candlestick data.
 
 **Query parameters:**
-| Param | Type | Default | Description |
-|-------|------|---------|-------------|
-| `timeframe` | string | `24h` | `1h`, `24h`, `7d`, `30d`, `1y`, `all` |
-| `granularity` | string | auto | `1m`, `15m`, `1h`, `4h`, `1d`, `1w`, `1M`. Auto-selected if omitted (table below) |
-| `start` | ISO8601 | — | Custom range start, **inclusive** (overrides the timeframe's start) |
-| `end` | ISO8601 | now | Custom range end, **inclusive**. With `end` alone, the `timeframe` window ends there, and the granularity becomes the finest within 5000 candles, not the timeframe's default (`timeframe=7d&end=…` returns `15m`) |
-| `base_currency` | string | `USD` | Quote currency: `USD` or `XLM` |
+
+| Param           | Type    | Default | Description                                                                                                                                                                                                        |
+| --------------- | ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `timeframe`     | string  | `24h`   | `1h`, `24h`, `7d`, `30d`, `1y`, `all`                                                                                                                                                                              |
+| `granularity`   | string  | auto    | `1m`, `15m`, `1h`, `4h`, `1d`, `1w`, `1M`. Auto-selected if omitted (table below)                                                                                                                                  |
+| `start`         | ISO8601 | —       | Custom range start, **inclusive** (overrides the timeframe's start)                                                                                                                                                |
+| `end`           | ISO8601 | now     | Custom range end, **inclusive**. With `end` alone, the `timeframe` window ends there, and the granularity becomes the finest within 5000 candles, not the timeframe's default (`timeframe=7d&end=…` returns `15m`) |
+| `base_currency` | string  | `USD`   | Quote currency: `USD` or `XLM`                                                                                                                                                                                     |
 
 **Auto-selected granularity mapping:**
-| Timeframe | Default Granularity | Max Data Points |
-|-----------|-------------------|-----------------|
-| `1h` | `1m` | ~60 |
-| `24h` | `15m` | ~96 |
-| `7d` | `1h` | ~168 |
-| `30d` | `4h` | ~180 |
-| `1y` | `1d` | ~365 |
-| `all` | finest size within 5000 candles (`1d` through 2029-06-07 00:00 UTC, then `1w`) | ≤ 5000 |
-| `start` and/or `end` window | finest size within 5000 candles | ≤ 5000 |
+
+| Timeframe                   | Default Granularity                                                            | Max Data Points |
+| --------------------------- | ------------------------------------------------------------------------------ | --------------- |
+| `1h`                        | `1m`                                                                           | ~60             |
+| `24h`                       | `15m`                                                                          | ~96             |
+| `7d`                        | `1h`                                                                           | ~168            |
+| `30d`                       | `4h`                                                                           | ~180            |
+| `1y`                        | `1d`                                                                           | ~365            |
+| `all`                       | finest size within 5000 candles (`1d` through 2029-06-07 00:00 UTC, then `1w`) | ≤ 5000          |
+| `start` and/or `end` window | finest size within 5000 candles                                                | ≤ 5000          |
 
 **Window boundaries (task 0211).** A candle is returned when its bucket's **start time**
 falls inside the window, and **both ends are inclusive**:
@@ -1102,7 +1105,9 @@ retention-cleanup:         cron(0 2 * * *)       → Lambda "cleanup-worker"
 ```
 
 Note: the Prices Ledger Processor is event-driven (SNS subscription on BE's bucket
-fan-out topic), not schedule-driven. The previously-scheduled `ohlcv-rollup` rule is
+fan-out topic), not schedule-driven. It also builds as a long-running service for the box
+(`serve`, task 0367), which needs no trigger; the Lambda is what runs until that cutover. The
+previously-scheduled `ohlcv-rollup` rule is
 **removed** — rollups now run inside ClickHouse via the materialised-view chain (§3.2 /
 ADR 0007 §3.4). All other workers remain on EventBridge schedules.
 

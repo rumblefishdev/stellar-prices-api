@@ -44,6 +44,7 @@ pub fn decimal_to_i128(d: Decimal) -> i128 {
 }
 
 /// A ClickHouse writer over `prices.*`. Cheap to clone (the client is).
+#[derive(Clone)]
 pub struct OhlcvWriter {
     client: Client,
 }

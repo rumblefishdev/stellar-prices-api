@@ -367,7 +367,7 @@ export class ObservabilityStack extends cdk.Stack {
    */
   public readonly ledgerProcessorSacCandidatesAlarm?: cloudwatch.Alarm;
   /**
-   * Task 0100: the weekly coverage sweep found swap/trade emitters in neither
+   * Task 0100: the weekly coverage sweep found swap/trade/exchange emitters in neither
    * `pool_registry` nor the committed allow-list (layer 3).
    */
   public readonly coverageSweepUnclassifiedAlarm: cloudwatch.Alarm;
@@ -1707,7 +1707,7 @@ export class ObservabilityStack extends cdk.Stack {
 
     // Task 0100 — layer 3 of the coverage model. Layer 2 (the alarm above)
     // sees only pools shaped like a venue we already index; the weekly coverage
-    // sweep looks at EVERY contract emitting swap/trade-shaped events over a
+    // sweep looks at EVERY contract emitting swap/trade/exchange-shaped events over a
     // trailing 14-day window and publishes `UnclassifiedSwapEvents` on every
     // run: the event count of contracts in neither `prices.pool_registry` nor
     // the allow-list — the SushiSwap V3 case (task 0290), which traded unseen

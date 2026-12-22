@@ -222,7 +222,7 @@ jobs:
 
       - run: cargo fmt --all -- --check
       - run: cargo check --workspace
-      - run: cargo clippy -p extractors-core -p phoenix-extractor -p soroswap-extractor -p aquarius-extractor -p comet-extractor -p ledger-processor -p prices-api -- -D warnings
+      - run: cargo clippy -p extractors-core -p phoenix-extractor -p soroswap-extractor -p aquarius-extractor -p comet-extractor -p curve-extractor -p ledger-processor -p prices-api -- -D warnings
       # The ingest writers and the core they share, tests included, with the
       # features their Lambda / operator builds use. prices-ingest-core was
       # linted nowhere before (this step ran `--no-deps` on the ledger
@@ -247,6 +247,12 @@ jobs:
       # The step above leaves out the tests behind `aws-mtls`: here, that the
       # API starts when the x402 facilitator's key cannot be read (task 0368).
       - run: cargo test -p prices-api --features aws-mtls --test x402
+      # The store's S3 client sits behind `aws`, which no default build enables,
+      # so the step above neither runs `tests/store_answers.rs` nor builds the
+      # `serve` binary as its image does (task 0367).
+      - run: cargo test -p prices-ledger-processor --features aws
+        env:
+          CLICKHOUSE_URL: http://127.0.0.1:9
 
       # ---- ClickHouse integration tests (task 0275) ----
       #

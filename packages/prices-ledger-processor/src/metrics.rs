@@ -21,10 +21,13 @@
 //! Same split as `enrichment-worker::metrics`: the mapping
 //! ([`write_latency_metrics`]) is a pure function compiled in every build, so it
 //! is unit-testable without the AWS SDK, while the actual [`publish`] is gated
-//! behind the `lambda` feature (it pulls `aws-sdk-cloudwatch`) and the default
+//! behind the `aws` feature (it pulls `aws-sdk-cloudwatch`) and the default
 //! build / prototype CLI never links it. Publish is best-effort: the Lambda logs
 //! a warning rather than failing the invocation, and it runs only after the
 //! cursor commit, so a CloudWatch outage can never redeliver a doorbell.
+
+use crate::object_fetcher::LakeRun;
+use crate::reconcile::RunStats;
 
 /// CloudWatch namespace for the ingest metrics. Matches the
 /// `cloudwatch:namespace` condition on the ledger-processor role's
@@ -54,7 +57,8 @@ pub const FORCED_PARTIAL_FLUSH: &str = "ForcedPartialFlushes";
 
 /// Trades a reconcile run dropped because they came from a contract shaped like
 /// a pool we index (Aquarius `trade`, Soroswap pair `swap`, Phoenix swap,
-/// SushiSwap V3 pool `swap`, Comet `POOL/swap` — task 0300) that is missing from
+/// SushiSwap V3 pool `swap`, Comet `POOL/swap` — task 0300, Curve 2-coin
+/// `exchange` — task 0369) that is missing from
 /// `prices.pool_registry` (task 0291).
 ///
 /// Emitted ONLY when non-zero, so the alarm on it is `>= 1` over
@@ -88,7 +92,18 @@ pub const TRADES_MISSING_DECIMALS: &str = "TradesMissingDecimals";
 /// bucket had none (task 0366). Emitted ONLY when non-zero. Near the chain tip
 /// an occasional 1 is normal (SDF's file landed before ours); a steady stream
 /// means BE's bucket is not getting files, or a restored `prices` is refilling.
+/// It counts reads, not ledgers: each run re-reads the minute the previous one
+/// held back (task 0282), so in a refill each run counts again up to a minute
+/// of files the run before it counted.
 pub const LAKE_FALLBACK_READS: &str = "LakeFallbackReads";
+/// Reads from SDF's public lake that failed or were cut (task 0366), published
+/// only for a run whose cursor did not move. Emitted ONLY when non-zero; no
+/// alarm. Behind the tip, a steady stream means a refill is stuck on the lake.
+/// At the tip, where runs hold by design until the minute turns, it means only
+/// that the lake is down: harmless to the candles while BE's bucket has the
+/// files, though a lake that hangs rather than refuses adds up to 6 s to every
+/// run. `RollupLagSeconds` tells the two apart.
+pub const LAKE_GAPS: &str = "LakeGaps";
 
 /// `PutMetricData` accepts at most 150 entries in a datum's `Values` array, so
 /// a run with more INSERTs than that spills into further datums of the same
@@ -237,6 +252,19 @@ pub fn lake_fallback_read_metrics(total: u64) -> Vec<Metric> {
     }]
 }
 
+/// The lake-gap datapoint for one run (task 0366), or nothing when the lake
+/// did not fail or the run moved its cursor anyway.
+pub fn lake_gap_metrics(gaps: u64, cursor_moved: bool) -> Vec<Metric> {
+    if gaps == 0 || cursor_moved {
+        return Vec::new();
+    }
+    vec![Metric {
+        name: LAKE_GAPS,
+        unit: Unit::Count,
+        values: vec![gaps as f64],
+    }]
+}
+
 /// The missing-candidates datapoint for one run (task 0242), or nothing when
 /// the cold start read BE's `is_sac` set.
 pub fn sac_candidates_unavailable_metrics(unavailable: bool) -> Vec<Metric> {
@@ -250,6 +278,65 @@ pub fn sac_candidates_unavailable_metrics(unavailable: bool) -> Vec<Metric> {
     }]
 }
 
+/// Every datapoint of one successful run, for one [`publish`]. Shared by the
+/// Lambda and `serve` (task 0367), so both feed the same alarms.
+pub fn run_metrics(stats: &RunStats, lake: &LakeRun, sac_candidates_loaded: bool) -> Vec<Metric> {
+    // Task 0125 — the candle-write latency.
+    let mut m = write_latency_metrics(stats.ch_write.clone());
+    // Task 0282 — the forced-progress escape hatch is the one path that
+    // re-creates the loss that fix exists to prevent, and it is invisible from
+    // outside: the run succeeds and the partial candle looks plausible.
+    m.extend(forced_partial_flush_metrics(stats.forced_partial_flush));
+    // Task 0291 — trades dropped because their pool is missing from
+    // `prices.pool_registry`. Silent otherwise: the run succeeds.
+    m.extend(unregistered_pool_event_metrics(
+        stats.unregistered_pool_events.values().sum(),
+    ));
+    // Task 0242 — trades skipped on a SAC no proof resolved, and a processor
+    // that runs without BE's `is_sac` set.
+    m.extend(sac_unproven_metrics(stats.sac_unproven_skipped));
+    m.extend(sac_candidates_unavailable_metrics(!sac_candidates_loaded));
+    // Task 0329 — trades dropped because a token's decimals did not resolve.
+    // Silent otherwise: the run succeeds without them.
+    m.extend(trades_missing_decimals_metrics(
+        stats.trades_missing_decimals,
+    ));
+    // Task 0366 — files this run read from the public lake, and its lake
+    // failures when it did not move.
+    m.extend(lake_fallback_read_metrics(lake.reads()));
+    m.extend(lake_gap_metrics(
+        lake.gaps(),
+        stats.end_cursor != stats.start_cursor,
+    ));
+    m
+}
+
+/// The CloudWatch client for [`publish`], bounded on purpose: the publish is
+/// best-effort, but without a timeout a stalled endpoint would hold the run
+/// loop, and that is ingestion lag, not a dropped metric. Worst case ~6 s
+/// (2 attempts x 3 s).
+///
+/// The bounds live on this client's own config, not on the shared `aws_cfg`, so
+/// they never apply to the S3 ledger downloads or to credential resolution.
+#[cfg(feature = "aws")]
+pub fn cloudwatch_client(aws_cfg: &aws_config::SdkConfig) -> aws_sdk_cloudwatch::Client {
+    use aws_sdk_cloudwatch::config::{Builder, retry::RetryConfig, timeout::TimeoutConfig};
+    use std::time::Duration;
+
+    aws_sdk_cloudwatch::Client::from_conf(
+        Builder::from(aws_cfg)
+            .timeout_config(
+                TimeoutConfig::builder()
+                    .connect_timeout(Duration::from_secs(1))
+                    .operation_attempt_timeout(Duration::from_secs(3))
+                    .operation_timeout(Duration::from_secs(6))
+                    .build(),
+            )
+            .retry_config(RetryConfig::standard().with_max_attempts(2))
+            .build(),
+    )
+}
+
 /// Publish `metrics` to CloudWatch under [`METRIC_NAMESPACE`], tagged with an
 /// `Environment` dimension. One `PutMetricData` call for the whole batch.
 ///
@@ -259,7 +346,7 @@ pub fn sac_candidates_unavailable_metrics(unavailable: bool) -> Vec<Metric> {
 ///
 /// A no-op on an empty slice: `PutMetricData` with no data is an API error, so
 /// an idle run must not reach the wire at all.
-#[cfg(feature = "lambda")]
+#[cfg(feature = "aws")]
 pub async fn publish(
     client: &aws_sdk_cloudwatch::Client,
     environment: &str,
@@ -340,6 +427,20 @@ mod tests {
         assert_eq!(m.len(), 1);
         assert_eq!(m[0].name, LAKE_FALLBACK_READS);
         assert_eq!(m[0].values, vec![2.0]);
+    }
+
+    /// Task 0366: a lake gap counts only when it held the run.
+    #[test]
+    fn lake_gaps_publish_only_for_a_run_that_did_not_move() {
+        assert!(lake_gap_metrics(0, false).is_empty());
+        assert!(
+            lake_gap_metrics(3, true).is_empty(),
+            "the run moved: no stall"
+        );
+        let m = lake_gap_metrics(3, false);
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].name, LAKE_GAPS);
+        assert_eq!(m[0].values, vec![3.0]);
     }
 
     #[test]

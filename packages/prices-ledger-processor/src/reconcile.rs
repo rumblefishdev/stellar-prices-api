@@ -1,8 +1,9 @@
 //! Doorbell-cursor reconcile loop.
 //!
 //! Mirrors BE's indexer: read cursor, derive the next S3 key, fetch, decode,
-//! extract+bucket, write, advance the cursor **last**. Stops at the first gap or
-//! `max_iterations`. The cursor write is the ordering barrier — a crash before
+//! extract+bucket, write, advance the cursor **last**. Stops at the first gap,
+//! at `max_iterations`, or, past its time budget, at the last whole minute it
+//! has read (task 0366, [`Reconciler::with_time_budget`]). The cursor write is the ordering barrier — a crash before
 //! it leaves the cursor unchanged and the next invocation re-processes the run.
 //!
 //! ⚠️ **Re-processing is near-idempotent, not idempotent.** A re-read minute is
@@ -60,7 +61,7 @@
 //! tail only. It self-heals from the next minute on.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use prices_ingest_core::{
     AssetRegistry, CandleAccumulator, DecimalsResolver, DecimalsRow, OfferLookupCounts,
@@ -76,6 +77,13 @@ use crate::galexie_key::ledger_s3_key;
 use crate::metrics::WriteLatency;
 use crate::object_fetcher::{FetchError, ObjectFetcher};
 use crate::sink::{CandleSink, SinkError};
+
+/// The live processor's time budget, for [`Reconciler::with_time_budget`]: past
+/// it a run ends at its last whole minute, never before one (task 0366). A third
+/// of the 60 s limit on one run (the Lambda's timeout, `serve`'s own), leaving
+/// room for one more read, the writes and the metric publish: a run commits its
+/// cursor only at its end, so one that outlives the limit saves nothing.
+pub const RUN_TIME_BUDGET: Duration = Duration::from_secs(20);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ReconcileError {
@@ -182,6 +190,9 @@ pub struct Reconciler<F, C, S> {
     cursor: C,
     sink: S,
     state: Mutex<ProcessingState>,
+    /// See [`Reconciler::with_time_budget`]. `Duration::MAX` (no limit) unless
+    /// set.
+    time_budget: Duration,
 }
 
 impl<F, C, S> Reconciler<F, C, S>
@@ -202,7 +213,21 @@ where
             cursor,
             sink,
             state: Mutex::new(initial_state(assets, registries)),
+            time_budget: Duration::MAX,
         }
+    }
+
+    /// Past `budget` a run ends at its last whole minute (task 0366), so a
+    /// slow source cannot stretch it into the Lambda timeout, which would save
+    /// nothing. Never before a whole minute is in hand: such a run would hold
+    /// and save nothing either, so it keeps reading. A source too slow to
+    /// deliver one minute within the timeout then fails the run (Lambda
+    /// `Errors`) instead of holding it in silence, run after run. A read the
+    /// source gives up on itself (the lake's, cut at 8 s) is a gap instead,
+    /// and a run with no whole minute then holds.
+    pub fn with_time_budget(mut self, budget: Duration) -> Self {
+        self.time_budget = budget;
+        self
     }
 
     /// Replace the decimals resolver (task 0329). Tests point it at an address
@@ -212,8 +237,17 @@ where
         self
     }
 
-    /// One reconcile run for a LONG-RUNNING caller (the Lambda). Minutes the
-    /// run did not see the end of are held back for the next run.
+    /// Replace what a cold start loaded with a fresh load (task 0367): `serve`
+    /// runs for weeks, where the Lambda starts cold every ~2 h. Between runs
+    /// only. Nothing is lost with the old state: whatever it had not written yet
+    /// comes from ledgers the cursor has not passed, so the next run learns it
+    /// again.
+    pub async fn refresh(&self, assets: AssetRegistry, registries: Registries) {
+        *self.state.lock().await = initial_state(assets, registries);
+    }
+
+    /// One reconcile run for a LONG-RUNNING caller (the Lambda, `serve`).
+    /// Minutes the run did not see the end of are held back for the next run.
     pub async fn run(&self, max_iterations: usize) -> Result<RunStats, ReconcileError> {
         self.run_inner(max_iterations, false).await
     }
@@ -284,7 +318,15 @@ where
         // did not resolve (task 0329). Per ledger for the same reason as above.
         let mut ledger_missing_decimals: Vec<(u32, u32, Vec<String>)> = Vec::new();
 
+        let started = Instant::now();
         for _ in 0..max_iterations {
+            if ends_early(started.elapsed(), self.time_budget, &ledger_minutes) {
+                info!(
+                    next = current + 1,
+                    persisted, "time budget spent — ending at the last whole minute"
+                );
+                break;
+            }
             let next = current + 1;
             let key = ledger_s3_key(next as i64);
             let Some(bytes) = self.fetcher.fetch(&key).await? else {
@@ -737,6 +779,13 @@ fn run_end(
     RunEnd::Hold
 }
 
+/// Whether a run past its time budget stops before the next read. Only with a
+/// whole minute in hand: stopping without one saves nothing, because the run
+/// would hold (see [`Reconciler::with_time_budget`]).
+fn ends_early(elapsed: Duration, budget: Duration, ledger_minutes: &[(u64, u32, bool)]) -> bool {
+    elapsed >= budget && run_boundary(ledger_minutes).1.is_some()
+}
+
 /// Ledgers decoded by this run that sit ABOVE the cursor it will write, and so
 /// will be re-read next run.
 ///
@@ -800,7 +849,8 @@ fn run_boundary(ledger_minutes: &[(u64, u32, bool)]) -> (u32, Option<(u64, u32)>
 
 #[cfg(test)]
 mod tests {
-    use super::{FlushAllReason, RunEnd, held_back_count, run_boundary, run_end};
+    use super::{FlushAllReason, RunEnd, ends_early, held_back_count, run_boundary, run_end};
+    use std::time::Duration;
 
     /// The cursor half of `run_boundary`'s split, for tests that only care
     /// where the run parks.
@@ -1100,6 +1150,30 @@ mod tests {
                 .pool_rows_unpersisted(&state.persisted_pools)
                 .is_empty(),
             "nothing for live to write"
+        );
+    }
+
+    /// Task 0366: a run past its budget stops only with a whole minute in hand.
+    /// Stopping earlier would hold the cursor, and the next run, reading the
+    /// same slow source, would stop at the same place: a refill stalled with no
+    /// error (#459's review).
+    #[test]
+    fn a_spent_budget_ends_a_run_only_on_a_whole_minute() {
+        let open_only = [(10, 60, true), (11, 60, true)];
+        let whole_minute = [(10, 60, true), (11, 120, true)];
+        let (spent, budget) = (Duration::from_secs(21), Duration::from_secs(20));
+        assert!(
+            !ends_early(spent, budget, &open_only),
+            "no whole minute: read on"
+        );
+        assert!(ends_early(spent, budget, &whole_minute));
+        assert!(
+            !ends_early(Duration::from_secs(19), budget, &whole_minute),
+            "within budget: read on"
+        );
+        assert!(
+            !ends_early(spent, Duration::MAX, &whole_minute),
+            "no budget set (CLI, tests)"
         );
     }
 }

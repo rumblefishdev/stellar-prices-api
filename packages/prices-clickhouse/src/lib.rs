@@ -1319,6 +1319,7 @@ mod tests {
             Venue::Soroswap,
             Venue::Sushiswap,
             Venue::Comet,
+            Venue::Curve,
         ];
         for v in &venues {
             match v {
@@ -1326,7 +1327,8 @@ mod tests {
                 | Venue::Phoenix
                 | Venue::Soroswap
                 | Venue::Sushiswap
-                | Venue::Comet => {}
+                | Venue::Comet
+                | Venue::Curve => {}
             }
         }
 

@@ -5,7 +5,7 @@ type: BUG
 status: active
 assignee: okarcz
 related_adr: []
-related_tasks: ["0353", "0345"]
+related_tasks: ["0353", "0345", "0369"]
 tags: [layer-backend, priority-medium, effort-small, coverage-sweep, alarms]
 links:
   - "../active/0353_BUG_coverage-sweep-residual-untriaged-since-2026-11-09.md"
@@ -33,6 +33,15 @@ history:
       matches all three but finds a fourth emitter, CC3UY463, a permissioned
       AMA1/XUSDT order book with its first two trades today; left unclassified
       by the operator's decision (wait and see), so the alarm stays in ALARM.
+  - date: 2026-12-21
+    status: active
+    who: okarcz
+    note: >
+      The 12-14 and 12-21 sweeps triaged: five new emitters, all (c), and
+      CC3UY463 idle since 12-10; all six to be listed by contract. Found the
+      Curve StableSwap pools (factory CC2DWZ5R…), unregistered and invisible
+      to the sweep because they emit `exchange`; the filter gains `exchange`
+      in the same PR, Curve indexing goes to a backlog task.
 ---
 
 # Three new swap emitters since the 2026-12-07 sweep
@@ -100,6 +109,73 @@ sweep, which shows its activity over the full window and any other new
 emitter; then one PR for all of them, released Monday (no prod changes on a
 Friday).
 
+## Sweeps of 2026-12-14 and 2026-12-21
+
+Nobody followed up the 12-14 run. The daily digest still lists the alarm
+(in ALARM since 2026-11-09). `UnclassifiedSwapEvents`: 2 (12-10 invoke),
+6 (12-14), 66 (12-21).
+
+| run | window | rows | allowlisted | unclassified | events | unresolved |
+|---|---|---|---|---|---|---|
+| 12-14 05:17 | 65,765,649–65,986,827 | 33 | 29 | 4 | 6 | 0 |
+| 12-21 05:17 | 65,886,590–66,107,768 | 26 | 20 | 6 | 66 | 0 |
+
+### Triage (2026-12-21, on chain)
+
+Wasm fetched from public RPC and hashed (all match the sweep); interface and
+contract meta read from the wasm; read-only calls simulated. The events older
+than RPC retention (oldest ledger 65,988,997) were read from BE's
+`soroban_events` with `dev_read`, with every other event in the same tx.
+
+| contract | wasm | events | what it is | outcome |
+|---|---|---|---|---|
+| `CB3NZHYFSDHB7NBXFVNQLU52SEQB222GSFX4ZY62HJWKCRT4E3N4M2TD` | `280027b8…` | 59 (59 txs, 66,082,661–66,101,940) | bonding-curve token launchpad, first launch 2026-12-19: `count()` = 9 curves (test tokens, BALLON, QCAT; quotes XLM, USDC, EURC, USDT0), none graduated, ~863 XLM of volume on the XLM curves. Also has a built-in pair-DEX (`create_pair`, `add_liquidity`, `swap`, `Swap` event), unused so far | (c): prices a launched token on its own curve |
+| `CDRF6L5VUMRXCAGJJ2OCE33JKUNCMXJGBJLH5GSKVBX7VQLRJOGFYSEZ` | `ba3dd4aa…` | 1 | perpetual-futures exchange: `markets()` = USDCNGN, USDCGHS, up to 5×, oracle-pushed index, funding. The `traded` event is a maker/taker perp fill (size 26,800) | (c): a derivative, no spot pair |
+| `CCTMKF4PIHIW6UKF3ETVNLE4Z3ZSGLI4HMDWVWCXKSHJHVZEILKGMG7O` | `94eca264…` | 2 | `CurveAdapter`, "Curve (StableSwap-NG on Soroban) adapter", called by router `CCMGVR6R…` (`route`). `get_factory()` = `CC2DWZ5R…`. Both txs hold the pool's own `exchange` (`CDBO7EYI…`) | (c) |
+| `CD5OBDRQIL4FEZFGIAPNTRUZZWCMAXMOZVVUTMK3QZHDA2ILFR576GOL` | `dffd505e…` | 1 | operator-run EURQ→EURC swap service (`swap_and_return`, `refund`), through Curve pool `CDGKGEF2…`, whose own `exchange` is in the same tx; `paused = true` | (c) |
+| `CD5PCNVOWJPXHDCCV5EG2YUUMGQW5QCQNASHPX5SVUPJJ6GQNVKCW3P2` | `9d7954af…` | 1 | `spield-srmarket-0.1.0`, the same wasm as the listed `CCPZ64XU…` ([[0353]]); reserves ~1.0 PT / ~0.86 Spield SR | real AMM, too small: listed by contract |
+| `CC3UY463ZNXWUL73G5AXBVJY7EUX4GGWA4MPUI5I6MQIQBTYSIHBOM3X` | `4d6abb0d…` | 2 | the permissioned order book (above): still only trades 1 and 2 of 12-10, none in the 12-21 window | listed by contract (as `CDEXKHTL` in [[0345]]) |
+
+**Decided by the operator 2026-12-21:** all six listed one `[[contract]]`
+each, in one PR. Three of them (and `CC3UY463`) would age out of the 12-28
+window if quiet, but listing records the triage and the order book trades in
+sessions.
+
+### Curve StableSwap pools, invisible to the sweep
+
+The two adapters trade through pools of factory
+`CC2DWZ5RDSC5BZKEDQ5BABNUATX5EFJ4GCOENDXULEDVBHH2OKXFKYS5` (wasm `0738851d…`).
+Contract meta of the factory and pools: `name: factory` / `stableswap-pool`,
+`source_repo: github:curvefi/stableswap-rs`. Curve announced StableSwap on
+Stellar mainnet on 2026-10-29 (app `stellar.curve.finance`); the factory's
+first pool is at ledger 65,444,293 (~11-12). Not verified: the repo returns
+404 (private or unpublished), and the meta is self-declared; no official
+address list was found.
+
+| pool | wasm | coins | reserves (12-21) | `exchange` in the 12-21 window |
+|---|---|---|---|---|
+| `CDBO7EYIJEORR5OFQ6S7CD53GLJXSQIKKABDIXDPGYRCINOXDHK35NJQ` | `a14b7606…` | USDT0 / USDC | ~1,003,637 / ~496,473 | 171 (441 since 11-12) |
+| `CCCIPCJDDIGV7HAVUNAWHOLD3LGJ7N6OLS5RMGQXJFT2QBDNHMF2DKNI` | `4cbbec8e…` | USDC / USDT0 / PYUSD | ~12.8 / ~27.5 / ~22.6 | 26 |
+| `CD3P4C5ALF5PCM4H26KQNDOF6OMVV4K4YKIKCHUW6J24KVWSN7ERV3GK` | `a14b7606…` | USDT0 / USDC | ~1.3 / ~0.7 | 5 |
+| `CDGKGEF2XOJ7X7K4NL7N3WIMN72NRCZIL2G3T65EILX6MX44CR6VUOLG` | `a14b7606…` | EURC / EURQ | ~0.3 / ~0.9 | 4 |
+
+None is in `pool_registry` or the allow-list. The sweep never saw them: it
+matches only topics containing `swap|trade`
+(`packages/coverage-sweep-probe/src/sweep.rs:139`), and their trade event is
+`exchange`.
+
+**Measured 2026-12-21** (read-only, the sweep's predicate with `exchange`
+in place of `swap|trade`, excluding what already matches, window
+65,886,590–66,107,768): exactly these four contracts, 206 events. Nothing
+else on chain would be added.
+
+**Decided by the operator 2026-12-21:**
+- Curve gets a backlog venue task, [[0369]] (as [[0290]] for SushiSwap V3), not
+  indexed in this task.
+- The sweep matches `exchange` too, in the same PR. Until the Curve task
+  registers the pools, two `[[wasm]]` entries (`a14b7606…`, `4cbbec8e…`)
+  with `until = "0369"` keep them out of the residual.
+
 ## Implementation
 
 - Confirm each outcome on chain per runbook 0100 §3 (more sample txs).
@@ -107,6 +183,22 @@ Friday).
   or a `not_a_venue` `[[wasm]]` entry. It already runs on two wasms, so a
   wasm entry may not catch the next deployment.
 - Allow-list PR, release through `deploy-production.yml`, invoke the probe.
+- 12-21: create the Curve backlog task first (its id is the `until` of the
+  two `[[wasm]]` entries), then one PR: six `[[contract]]` entries, the two
+  `[[wasm]]` entries, `exchange` in the sweep filter (with its test).
+- Review of #466 (Adam, Stan), applied in 659c862f: the 3-coin Curve wasm's
+  `until` moves to 0370 here (operator's decision), stale "swap/trade" docs
+  and comments now name `exchange`, and each allow-listed row is logged at
+  INFO (`allow-listed swap emitter`, with `top_action`, events, txs).
+- **Re-check (Stan's point, operator's decision):** a `[[contract]]` entry
+  skips a contract whatever it does, so the launchpad `CB3NZHYF…` (if a
+  launched token starts spot trading on its pair DEX) or the order book
+  `CC3UY463…` (if it trades again) would never page. From the release on,
+  read the weekly run's `allow-listed swap emitter` lines for these two;
+  re-check both by 2027-03-31 at the latest, and turn an entry into a venue
+  task if real trading appears. The alarm description at
+  `observability-stack.ts:1731` still says swap/trade: next Observability
+  deploy.
 
 ## Acceptance Criteria
 
