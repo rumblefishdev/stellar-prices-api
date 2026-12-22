@@ -96,9 +96,22 @@ does not):
 | `LEDGER_S3_REGION` | the region the **store** runs as, not AWS's. versitygw's default is `us-east-1`, and it answers 400 to a request signed for another |
 | `LEDGER_S3_ACCESS_KEY_ID`, `LEDGER_S3_SECRET_ACCESS_KEY` | keys for the store only |
 | `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` | ClickHouse over plain HTTP |
-| `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | CloudWatch only (`PutMetricData`) |
+| `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | CloudWatch only (`PutMetricData`): a key of the user in [`infra/README.md`](../../infra/README.md#the-boxs-metrics-user) |
 
 Optional: `SOROBAN_RPC_URL`, with the Lambda's default, and `RUST_LOG`.
+
+**The image.** [`Dockerfile`](Dockerfile), linux/amd64, runs as an unprivileged
+user. A release builds it after its deploy (`deploy-production.yml`, job
+`box-image`) and pushes it to the public package
+`ghcr.io/rumblefishdev/stellar-prices-api/prices-ledger-processor`, tagged with
+the release tag and the commit. The box pins the digest the job prints, never a
+tag. Public: no secret and no setting goes into the image. CI builds it on
+every PR that runs the Rust job, without pushing it. To build it by hand,
+from the repository root:
+
+```bash
+docker build --platform linux/amd64 -f packages/prices-ledger-processor/Dockerfile .
+```
 
 ## Event contract (the Lambda)
 

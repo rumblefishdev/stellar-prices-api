@@ -93,6 +93,11 @@ jobs:
               # touches the subscriber, must run it.
               - 'packages/prices-api/src/portal/sources.rs'
               - 'packages/prices-api/src/main.rs'
+              # `METRIC_NAMESPACE` must equal the namespace the IAM grants name
+              # (task 0367): `tools/scripts/ingest-metrics.test.mjs`, run by
+              # this job, compares the two, so a PR that only changes the Rust
+              # side must run it.
+              - 'packages/prices-ledger-processor/src/metrics.rs'
 
   typescript:
     name: TypeScript (lint, build, typecheck, test)
@@ -206,6 +211,8 @@ jobs:
       # #451, fixed by #452), but cargo-lambda 1.9.1 still vendors 0.20.1, so
       # the fix is not reachable by upgrading cargo-lambda today. Unpin BOTH
       # lines together once a cargo-lambda release carries zigbuild >= 0.23.
+      # The box image's builder (`packages/prices-ledger-processor/Dockerfile`)
+      # pins the same toolchain: bump it with these.
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.97.1
@@ -458,3 +465,31 @@ jobs:
       # a few seconds and cannot be broken by an unrelated install failure.
       - name: Compare the pinned stellar-xdr against mainnet
         run: npm run xdr:verify-protocol-gap
+
+  # The ledger processor's image for the box (task 0367), built and never
+  # pushed. A release builds it only after its deploy and tag, so a broken
+  # image (a path outside `packages/`, a missing system package, the CA roots,
+  # the entrypoint) must fail here first. Behind the `rust` filter, not a list
+  # of the crates it builds: such a list goes stale with the next dependency.
+  # Its own x86_64 runner, beside the longer `rust` job.
+  box-image:
+    name: Box image (build, start)
+    needs: changes
+    if: |
+      needs.changes.outputs.rust == 'true' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/master')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image, then start it with no environment
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 -f packages/prices-ledger-processor/Dockerfile -t box-image .
+          [ "$(docker run --rm --entrypoint id box-image -u)" = 65534 ]
+          docker run --rm --entrypoint test box-image -s /etc/ssl/certs/ca-certificates.crt
+          # The binary starts and refuses to run without its settings.
+          if out="$(docker run --rm box-image 2>&1)"; then
+            echo "::error::serve started with no environment"; exit 1
+          fi
+          grep -q 'ENV_NAME is not set' <<<"$out" || { echo "::error::unexpected: $out"; exit 1; }

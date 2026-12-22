@@ -72,7 +72,20 @@ Production changes only through the release flow (task 0343). The code on
    - only if all of that succeeded: `master` fast-forwards to the commit and
      the commit is tagged `prod-YYYY-MM-DD` (`-2`, `-3` for another release
      the same day);
-   - `release`: creates the tag's GitHub Release.
+   - `release`: creates the tag's GitHub Release;
+   - `box-image`: builds the ledger processor's image for the box (task 0367)
+     and pushes it to GHCR, tagged with the release tag and the commit. The
+     run's summary prints its digest, which the box pins. A release merged
+     meanwhile waits for this job: the run holds the concurrency group until
+     it ends.
+
+   If `box-image` fails (a GHCR outage, the timeout), the release is deployed
+   and tagged with no image. "Re-run failed jobs" on that run builds it again:
+   `deploy` is not run again, and its tag is kept, so this deploys nothing
+   (unlike the re-run warned about below). If it fails because the
+   package is not public, make the package public once in its settings
+   (Package settings → Change visibility), then re-run it the same way.
+
 5. Apply what is not branch state, from the release commit, and note each in
    the tag's GitHub Release (below).
 
@@ -392,7 +405,7 @@ portal's Discord application. Register the application and create it as in
 
 ### 5. SSM seeds
 
-Five parameters the stacks or the running Lambdas read, and which CDK
+Six parameters the stacks or the running Lambdas read, and which CDK
 deliberately never creates:
 
 ```bash
@@ -404,6 +417,11 @@ aws ssm put-parameter --type String --name /prices/production/ch-domain \
     --value "$(aws ssm get-parameter --name /platform/production/ch-domain --query Parameter.Value --output text)"
 aws ssm put-parameter --type String --name /prices/production/stellar-network-passphrase \
     --value 'Public Global Stellar Network ; September 2015'
+
+# The ClickHouse server's IPv4, the only address the box's metrics user may
+# publish from (below). When it changes, overwrite this and deploy Compute.
+aws ssm put-parameter --type String --name /prices/production/box-ip \
+    --value "$(aws ssm get-parameter --name /soroban/production/ch-ip --query Parameter.Value --output text)"
 
 # Ledger where live ingestion starts (a ledger sequence). The processor seeds its
 # durable cursor from it on the first cold start, then never reads it again.
@@ -505,12 +523,15 @@ Loading history is a separate, days-long operation. See
 ### Tear-down
 
 ```bash
+# only if the box's metrics user has an access key: delete it first
+aws iam list-access-keys --user-name prices-production-ledger-processor-box
 make -C infra destroy-production
 make -C infra destroy-cicd        # only if you deployed it
 aws secretsmanager delete-secret --force-delete-without-recovery --secret-id <each of the three, and prices/{env}/x402/api-key>
 aws ssm delete-parameters --names /prices/production/ledger-processor/initial-cursor \
     /prices/production/discord-guild-id /prices/production/min-account-age-minutes \
-    /prices/production/ch-domain /prices/production/stellar-network-passphrase
+    /prices/production/ch-domain /prices/production/stellar-network-passphrase \
+    /prices/production/box-ip
 # only if you seeded Slack delivery:
 aws ssm delete-parameters --names /prices/production/slack-workspace-id /prices/production/slack-channel-id
 ```
@@ -565,6 +586,7 @@ namespaces but `Put`/`Delete` only under `/prices/*`.
 | `/prices/{env}/ledger-processor/initial-cursor`        | Compute, at deploy (ledger-processor `INITIAL_CURSOR`) |
 | `/prices/{env}/ch-domain`                              | Compute and EventBridge, at deploy (`CH_DOMAIN`)       |
 | `/prices/{env}/stellar-network-passphrase`             | Compute, at deploy (`STELLAR_NETWORK_PASSPHRASE`)      |
+| `/prices/{env}/box-ip`                                 | Compute, at deploy (the box's metrics user)            |
 | `/prices/{env}/discord-guild-id`                       | api-handler, at runtime                                |
 | `/prices/{env}/min-account-age-minutes`                | api-handler, at runtime                                |
 | `/prices/{env}/slack-workspace-id`, `slack-channel-id` | Observability, at deploy (optional)                    |
@@ -644,6 +666,36 @@ x402 facilitator. Its whole text is the key, not JSON, and the operator creates
 it like the others. The api-handler reads it at cold start, so running
 environments take a new value only after a recycle. Without it an error is
 logged and payments go without a key.
+
+## The box's metrics user
+
+`Prices-{env}-Compute` creates the IAM user `prices-{env}-ledger-processor-box`
+for the ledger processor's service on ch-prod-01 (task 0367). It can publish
+metrics to `Prices/Ingest`, from the box's address (`/prices/{env}/box-ip`), and
+nothing else. From any other address its key is refused.
+
+CDK creates the user, never its access key. An operator makes the key when the
+box first needs it (0367, step 1d) and puts it straight into the box's secrets.
+A user without a key can do nothing.
+
+- **To rotate** (a user can hold two keys):
+  1. Create the second key, put it into the box's secrets and recreate the
+     container: it reads its environment only at the start.
+  2. Check that the new key is in use:
+     `aws iam get-access-key-last-used --access-key-id <new>` gives a time after
+     the recreate. New data in `Prices/Ingest` proves nothing here, because the
+     old key still works.
+  3. Turn the old key off
+     (`aws iam update-access-key --status Inactive --user-name <user> --access-key-id <old>`),
+     check that data still arrives, then delete it. If data stops, set it back
+     to `Active`.
+- **To remove the user** (a tear-down, a rename, or a
+  [rollback](#rollback) to a release from before it): stop the service on the
+  box and delete the user's keys **before** the deploy. CloudFormation cannot
+  delete a user that holds a key. A release still ends as complete then: the
+  policy is gone, so every publish fails, and the user stays. The next release
+  that creates the user fails, because the name is taken. If that happened,
+  delete the leftover keys and the user by hand before that release.
 
 ## The portal's usage-plan handshake
 
