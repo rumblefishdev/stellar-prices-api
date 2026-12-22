@@ -30,6 +30,7 @@ import {
   secretsManagerLayerArn,
   x402ApiKeySecretName,
 } from '../mtls.js';
+import { createRollbackSchedule } from '../rollback-schedule.js';
 
 const DLQ_RETENTION_DAYS = 14;
 
@@ -451,6 +452,7 @@ export class ComputeStack extends cdk.Stack {
         reportBatchItemFailures: true,
       }),
     );
+    createRollbackSchedule(this, envName, this.ledgerProcessorFunction);
 
     // ---------------------------------------------------------------
     // IAM — S3 read on BE's bucket (same-account → plain IAM grant, no
