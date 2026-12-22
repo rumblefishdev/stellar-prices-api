@@ -12,6 +12,10 @@ import type { Construct } from 'constructs';
 
 import type { EnvironmentConfig } from '../types.js';
 import {
+  createBoxMetricsUser,
+  publishIngestMetrics,
+} from '../ingest-metrics.js';
+import {
   PRICES_LAMBDA_LOG_REMOVAL_POLICY,
   PRICES_LAMBDA_LOG_RETENTION,
   createPricesLambdaRole,
@@ -24,6 +28,7 @@ import {
   mtlsSecretName,
   portalOauthSecretName,
   secretsManagerLayerArn,
+  x402ApiKeySecretName,
 } from '../mtls.js';
 
 const DLQ_RETENTION_DAYS = 14;
@@ -472,20 +477,17 @@ export class ComputeStack extends cdk.Stack {
       );
     }
 
-    this.ledgerProcessorRole.addToPrincipalPolicy(
-      new iam.PolicyStatement({
-        sid: 'PublishIngestMetrics',
-        actions: ['cloudwatch:PutMetricData'],
-        resources: ['*'],
-        conditions: {
-          // MUST equal `METRIC_NAMESPACE` in
-          // packages/prices-ledger-processor/src/metrics.rs — a mismatch makes
-          // every publish fail with AccessDenied and the dashboard widget stays
-          // empty forever with nothing failing loudly (task 0125). The previous
-          // value, `PricesApi/LedgerProcessor`, was never published to.
-          StringEquals: { 'cloudwatch:namespace': 'Prices/Ingest' },
-        },
-      }),
+    this.ledgerProcessorRole.addToPrincipalPolicy(publishIngestMetrics());
+    // The same grant, from the box's address only, for the processor on the box
+    // (task 0367, step 1c). The address is an operator seed (infra/README.md
+    // §5): it stays out of this repo, and a changed one needs a deploy.
+    createBoxMetricsUser(
+      this,
+      envName,
+      ssm.StringParameter.valueForStringParameter(
+        this,
+        `/prices/${envName}/box-ip`,
+      ),
     );
     this.ledgerProcessorRole.addToPrincipalPolicy(
       new iam.PolicyStatement({
@@ -566,6 +568,24 @@ export class ComputeStack extends cdk.Stack {
         ],
       }),
     );
+
+    // Read on the x402 facilitator's API key, the same shape again.
+    // Without the secret, payments go without a key.
+    if (config.x402) {
+      this.apiHandlerRole.addToPrincipalPolicy(
+        new iam.PolicyStatement({
+          sid: 'ReadX402ApiKeySecret',
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: [
+            mtlsSecretArnFromParts(
+              awsRegion,
+              accountId,
+              x402ApiKeySecretName(envName),
+            ),
+          ],
+        }),
+      );
+    }
 
     // ---------------------------------------------------------------
     // Self-service API keys (task 0187) — API Gateway CONTROL plane.
@@ -1079,14 +1099,15 @@ export class ComputeStack extends cdk.Stack {
         PORTAL_WEB_ORIGIN: config.portalWebOrigin,
         // The paid routes under `/x402/v1/` (task 0356). Without
         // `X402_PAY_TO` the handler mounts none of them. An address, a network
-        // name and two prices: nothing here is a secret, and the service holds
-        // no key for the account.
+        // name, two prices and the NAME of the API key's secret: nothing
+        // here is a secret, and the service holds no key for the account.
         ...(config.x402
           ? {
               X402_PAY_TO: config.x402.payTo,
               X402_NETWORK: config.x402.network,
               X402_PRICE_USD: config.x402.priceUsd,
               X402_PRICE_HEAVY_USD: config.x402.priceHeavyUsd,
+              X402_API_KEY_SECRET_NAME: x402ApiKeySecretName(envName),
             }
           : {}),
       },

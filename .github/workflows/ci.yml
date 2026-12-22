@@ -50,6 +50,8 @@ jobs:
               # the env var is a pure-infra edit.
               - 'infra/src/lib/stacks/compute-stack.ts'
               - 'infra/src/lib/types.ts'
+              # It names the secrets `openapi:verify-routes` checks on the handler.
+              - 'infra/src/lib/mtls.ts'
               # `redocly` is a devDependency and this is the only job that runs
               # it. Without these, a PR that drops or bumps it merges green and
               # the failure lands on the next author to touch packages/**.
@@ -91,6 +93,11 @@ jobs:
               # touches the subscriber, must run it.
               - 'packages/prices-api/src/portal/sources.rs'
               - 'packages/prices-api/src/main.rs'
+              # `METRIC_NAMESPACE` must equal the namespace the IAM grants name
+              # (task 0367): `tools/scripts/ingest-metrics.test.mjs`, run by
+              # this job, compares the two, so a PR that only changes the Rust
+              # side must run it.
+              - 'packages/prices-ledger-processor/src/metrics.rs'
 
   typescript:
     name: TypeScript (lint, build, typecheck, test)
@@ -204,6 +211,8 @@ jobs:
       # #451, fixed by #452), but cargo-lambda 1.9.1 still vendors 0.20.1, so
       # the fix is not reachable by upgrading cargo-lambda today. Unpin BOTH
       # lines together once a cargo-lambda release carries zigbuild >= 0.23.
+      # The box image's builder (`packages/prices-ledger-processor/Dockerfile`)
+      # pins the same toolchain: bump it with these.
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.97.1
@@ -242,6 +251,10 @@ jobs:
       - run: cargo test --workspace
         env:
           CLICKHOUSE_URL: http://127.0.0.1:9
+      # The step above leaves out the tests behind `aws-mtls`: here, that the
+      # x402 facilitator's key is read twice, and that the API starts when it
+      # cannot be read (task 0368).
+      - run: cargo test -p prices-api --features aws-mtls --test x402 --test x402_key_read
       # The store's S3 client sits behind `aws`, which no default build enables,
       # so the step above neither runs `tests/store_answers.rs` nor builds the
       # `serve` binary as its image does (task 0367).
@@ -452,3 +465,31 @@ jobs:
       # a few seconds and cannot be broken by an unrelated install failure.
       - name: Compare the pinned stellar-xdr against mainnet
         run: npm run xdr:verify-protocol-gap
+
+  # The ledger processor's image for the box (task 0367), built and never
+  # pushed. A release builds it only after its deploy and tag, so a broken
+  # image (a path outside `packages/`, a missing system package, the CA roots,
+  # the entrypoint) must fail here first. Behind the `rust` filter, not a list
+  # of the crates it builds: such a list goes stale with the next dependency.
+  # Its own x86_64 runner, beside the longer `rust` job.
+  box-image:
+    name: Box image (build, start)
+    needs: changes
+    if: |
+      needs.changes.outputs.rust == 'true' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/master')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image, then start it with no environment
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 -f packages/prices-ledger-processor/Dockerfile -t box-image .
+          [ "$(docker run --rm --entrypoint id box-image -u)" = 65534 ]
+          docker run --rm --entrypoint test box-image -s /etc/ssl/certs/ca-certificates.crt
+          # The binary starts and refuses to run without its settings.
+          if out="$(docker run --rm box-image 2>&1)"; then
+            echo "::error::serve started with no environment"; exit 1
+          fi
+          grep -q 'ENV_NAME is not set' <<<"$out" || { echo "::error::unexpected: $out"; exit 1; }

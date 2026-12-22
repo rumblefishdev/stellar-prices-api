@@ -17,3 +17,8 @@ mkowalski:
   name: 'Marek Kowalski'
   role: 'Developer'
   focus: 'Stellar prices API'
+
+karolkow:
+  name: 'Karol Kowalczyk'
+  role: 'Developer'
+  focus: 'Stellar prices API'

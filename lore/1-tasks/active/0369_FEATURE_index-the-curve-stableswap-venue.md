@@ -8,7 +8,7 @@ related_adr: []
 related_tasks: ["0360", "0290", "0370", "0371", "0372"]
 tags: [layer-indexing, priority-low, effort-medium, amm, ingestion, coverage-sweep]
 links:
-  - "../active/0360_BUG_coverage-sweep-three-new-emitters-since-2026-12-07.md"
+  - "../archive/0360_BUG_coverage-sweep-three-new-emitters-since-2026-12-07.md"
   - "../archive/0290_FEATURE_index-the-uniswap-v3-style-clmm-venue.md"
   - "../../../packages/coverage-sweep-probe/allowlist.toml"
 history:
