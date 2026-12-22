@@ -43,7 +43,7 @@ harmless. It turns the requirement on only after this API and the explorer's API
 
 1. The handler reads the secret at cold start. A failed read is logged as an error and payments go
    without a key.
-2. A person creates the secret `prices/production/x402-facilitator-api-key` with an API key as plain
+2. A person creates the secret `prices/production/x402/api-key` with an API key as plain
    text.
 3. The deploy, before or after the secret. A new value takes effect at the next cold start.
 4. A test payment right after the facilitator starts to require a key. Before that, a payment settles

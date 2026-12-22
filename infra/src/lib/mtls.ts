@@ -166,10 +166,10 @@ export function hubTokenSecretName(envName: string): string {
  * {@link portalOauthSecretName} is; without it payments go without a key.
  *
  *   x402ApiKeySecretName('production')
- *     === 'prices/production/x402-facilitator-api-key'
+ *     === 'prices/production/x402/api-key'
  */
 export function x402ApiKeySecretName(envName: string): string {
-  return `prices/${envName}/x402-facilitator-api-key`;
+  return `prices/${envName}/x402/api-key`;
 }
 
 /**

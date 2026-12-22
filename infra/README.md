@@ -507,7 +507,7 @@ Loading history is a separate, days-long operation. See
 ```bash
 make -C infra destroy-production
 make -C infra destroy-cicd        # only if you deployed it
-aws secretsmanager delete-secret --force-delete-without-recovery --secret-id <each of the three, and prices/{env}/x402-facilitator-api-key>
+aws secretsmanager delete-secret --force-delete-without-recovery --secret-id <each of the three, and prices/{env}/x402/api-key>
 aws ssm delete-parameters --names /prices/production/ledger-processor/initial-cursor \
     /prices/production/discord-guild-id /prices/production/min-account-age-minutes \
     /prices/production/ch-domain /prices/production/stellar-network-passphrase
@@ -639,7 +639,7 @@ hostname changes (it did on 2026-08-31, task 0194). Rotating a certificate is
 `aws secretsmanager put-secret-value` on the same name. No deploy is needed.
 
 An environment with paid routes (`x402` in its config) needs one more secret:
-`prices/{env}/x402-facilitator-api-key`, the API key the paid routes send to the
+`prices/{env}/x402/api-key`, the API key the paid routes send to the
 x402 facilitator. Its whole text is the key, not JSON, and the operator creates
 it like the others. The api-handler reads it at cold start, so running
 environments take a new value only after a recycle. Without it an error is

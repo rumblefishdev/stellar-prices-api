@@ -932,7 +932,7 @@ for (const [envVar, expected] of Object.entries(ELIGIBILITY_PARAMS)) {
 // A drifted name or a missing grant builds and deploys clean; the paid routes
 // then send no key, and only an error in the log says so.
 {
-  const X402_SECRET = 'prices/production/x402-facilitator-api-key';
+  const X402_SECRET = 'prices/production/x402/api-key';
   if (handlerEnv['X402_API_KEY_SECRET_NAME'] !== X402_SECRET) {
     fail(
       `error: the api-handler carries X402_API_KEY_SECRET_NAME=` +

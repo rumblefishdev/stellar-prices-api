@@ -258,7 +258,7 @@ async fn a_key_that_cannot_be_read_leaves_the_paid_routes_without_one() {
 
     let facilitator = MockFacilitator::start().await;
     let settings = settings(&facilitator, "stellar:testnet");
-    let name = Some("prices/test/x402-facilitator-api-key".to_owned());
+    let name = Some("prices/test/x402/api-key".to_owned());
 
     let settings = with_key_from_secret(Some(settings), name).await;
     assert_eq!(settings.unwrap().api_key, None);
