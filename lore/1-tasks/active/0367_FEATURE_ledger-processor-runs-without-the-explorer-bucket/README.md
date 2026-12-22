@@ -69,6 +69,13 @@ history:
     note: >
       `IngestionLagSeconds` built, in the Lambda and in `serve`. To be released
       before 1e. The alarm on it comes one release later and is not agreed yet.
+  - date: 2026-12-22
+    status: active
+    who: stkrolikiewicz
+    note: >
+      1e, first part: the rollback's schedule, disabled, in Compute, and its
+      steps in the ledger-processor runbook. Not run yet. `IngestionLagSeconds`
+      is on production since `prod-2026-12-22-3`, so the alarm on it can follow.
 ---
 
 # The ledger processor runs without the explorer's bucket

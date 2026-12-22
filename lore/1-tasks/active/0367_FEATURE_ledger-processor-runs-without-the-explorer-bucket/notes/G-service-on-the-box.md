@@ -85,6 +85,10 @@ Before it:
   `{"Records":[{}]}`: the handler takes only an `SqsEvent` and runs the
   reconciler once per record, so a plain scheduled event fails to parse and
   an empty `Records` starts no run.
+  **Built on 2026-12-22**: `infra/src/lib/rollback-schedule.ts`, the rule
+  `prices-production-ledger-processor-rollback`. It must be released before the
+  window. The three inputs were parsed with the handler's `SqsEvent`
+  (`aws_lambda_events` 0.16.1): one record, no records, an error.
 - Settle the alarms (below).
 - **Put an image that sends `IngestionLagSeconds` on the box.** The one pinned
   on 2026-12-22, of `prod-2026-12-22-2`, does not: the metric (#473) was merged
@@ -113,6 +117,8 @@ Then:
 
 _Rollback:_ stop the service, enable the schedule. The Lambda reads the lake
 (0366), never the box. It works whether Galexie or only our service broke.
+The steps, and what to watch for: `docs/runbooks/deploy-ledger-processor.md`
+§ Back from the box to this Lambda.
 
 ### Alarms at the cutover
 
