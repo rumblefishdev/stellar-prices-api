@@ -27,7 +27,7 @@
   "portalWebOrigin": "https://sorobanscan.com",
   "x402": {
     "payTo": "GCH5WHIRNCHA2J23YDM2O2SYDBCAHUJ6YKTLM74FEI7DV4IOJR4N5WEN",
-    "network": "stellar:testnet",
+    "network": "stellar:pubnet",
     "priceUsd": "0.001",
     "priceHeavyUsd": "0.005"
   },

@@ -1,6 +1,6 @@
 ---
 name: stellar-prices-api
-description: Use when you need the USD or XLM price of a Stellar asset — XLM, USDC, any classic CODE:ISSUER asset or Soroban token — current prices, 24h change and volume, OHLCV candles / price history, oracle readings, or many prices in one call. Covers the Rumble Fish Stellar Prices API (prices across SDEX, Soroswap, Aquarius, Phoenix and SushiSwap, with a cross-venue 24h VWAP), its free API key, paying per request with no key through x402 (testnet preview, XLM and USDC), endpoints, curl recipes and error handling.
+description: Use when you need the USD or XLM price of a Stellar asset — XLM, USDC, any classic CODE:ISSUER asset or Soroban token — current prices, 24h change and volume, OHLCV candles / price history, oracle readings, or many prices in one call. Covers the Rumble Fish Stellar Prices API (prices across SDEX, Soroswap, Aquarius, Phoenix and SushiSwap, with a cross-venue 24h VWAP), its free API key, paying per request with no key through x402 in mainnet USDC, endpoints, curl recipes and error handling.
 license: MIT
 ---
 
@@ -12,9 +12,8 @@ the Stellar ecosystem.
 
 **Free: 100,000 requests/month per key. A key takes about a minute to get.**
 
-**No key? An agent can pay per request** in USDC through x402, with no account:
-a testnet preview that sells XLM and USDC only. See
-[Pay per request](#pay-per-request-x402-testnet-preview).
+**No key? An agent can pay per request** in mainnet USDC through x402, with no
+account. See [Pay per request](#pay-per-request-x402).
 
 ## When to use this skill
 
@@ -69,8 +68,8 @@ prices. Tell the user there is no key, offer the ways in that fit the request,
 each with what it costs, and wait for their choice:
 
 1. **The stellar-x402 connector**, when `call_paid_http` is among your tools:
-   you pay per request while you chat, from 0.001 testnet USDC a request. Put
-   it first. See [With the stellar-x402 MCP tools](#with-the-stellar-x402-mcp-tools).
+   you pay per request while you chat, from 0.001 USDC a request, real
+   money. Put it first when it is set to mainnet. See [With the stellar-x402 MCP tools](#with-the-stellar-x402-mcp-tools).
 2. **A free API key**: every asset and route, 100,000 requests a month, about a
    minute through Discord. See [Get a free API key](#get-a-free-api-key).
 3. **Setting up the connector**, when `call_paid_http` is not among your tools:
@@ -80,12 +79,9 @@ each with what it costs, and wait for their choice:
 4. **A script**: you run a short Node script that pays from the account whose
    secret the user puts in `STELLAR_SECRET_KEY`. See [With a script](#with-a-script).
 
-Options 1, 3 and 4 pay per request: 0.001 testnet USDC for a price, 0.005 for
-candles and batches. Today they sell only the
-[testnet sandbox](#pay-per-request-x402-testnet-preview): XLM and USDC, candles
-over the last hour or day (`timeframe` `1h` or `24h`, no `start` or `end`),
-batches of up to 5. When the request needs anything else (another asset, other
-history, a bigger batch), offer only the free key, and say why. A
+Options 1, 3 and 4 pay per request, in real money: 0.001 mainnet USDC for a
+price, 0.005 for candles and batches. They sell the same data as the key, for
+those three routes only; for any other route offer only the free key. A
 payer secret already in the environment or in `.env` is not a choice: still
 offer the ways in and wait.
 
@@ -121,7 +117,7 @@ Handle the key like a secret:
 - Never put it in client-side or browser code. Call the API from a backend and
   read the key from the environment there.
 
-## Pay per request (x402, testnet preview)
+## Pay per request (x402)
 
 Three routes have a keyless twin under `https://prices-api.sorobanscan.com/x402/v1`.
 The caller pays each request in USDC through [x402](https://www.x402.org): the
@@ -135,25 +131,15 @@ payment on Stellar. No key, no account, no XLM for fees.
 | `GET /x402/v1/assets/{id}/ohlcv` | 0.005 |
 | `POST /x402/v1/prices/batch`     | 0.005 |
 
-They answer the same JSON as their `/v1` twins. **Today they take testnet
-USDC, so they sell a sandbox** of the mainnet data:
-
-- the assets `native` and
-  `USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN` only;
-- `ohlcv` with `timeframe` `1h` or `24h`, without `start` or `end`;
-- a batch of at most 5 of those assets.
-
-Anything else answers `403 sandbox_scope`. For other assets or for longer
-history, use the free key. Payment in mainnet USDC, with the full scope, comes
-later. A payment is settled only when the route answers below `400`, so a
+They answer the same JSON as their `/v1` twins, for every asset, and take
+**mainnet USDC: real money**. A payment is settled only when the route answers below `400`, so a
 refused request costs nothing. Once the payment was sent, though, a `402` that
 carries a `PAYMENT-RESPONSE`, a `502` or a `504` may still settle: check the
 payer's last transaction on a block explorer before paying again.
 
 **Ask before paying.** Before the first payment, tell the user what the task costs: each paid request, and the total when there is more than one. Then wait for a yes. Later payments in the same conversation need no new yes.
 
-**The payer** is a Stellar testnet account with a USDC trustline and testnet
-USDC from [Circle's faucet](https://faucet.circle.com). The
+**The payer** is a Stellar mainnet account with a USDC trustline and some USDC. The
 [agentic-payments skill](https://skills.stellar.org/skills/agentic-payments/SKILL.md)
 sets one up. Its secret key stays with the user: they put it in the MCP
 server's config, or in `STELLAR_SECRET_KEY` for the script, themselves. Never
@@ -177,15 +163,17 @@ When the user chose the connector and said yes, and your tools include `call_pai
 3. The result holds the route's `status` and `body`, and the settlement's
    `transaction`.
 
-Stay inside the sandbox. The server counts every payment it sends, so a
-request outside it (`403`, nothing settled) still ends as `payment_unknown` and
-uses up the server's daily budget. The `0.005` routes need
-`STELLAR_X402_MAX_PER_CALL` of at least `50000`.
+The server must be set to mainnet (`STELLAR_X402_NETWORK` `stellar:pubnet`); a
+testnet one cannot pay here. It counts every payment it sends, so a request the
+route refuses (nothing settled) still ends as `payment_unknown` and uses up the
+server's daily budget. The `0.005` routes need `STELLAR_X402_MAX_PER_CALL` of at
+least `50000`.
 
 **Setting the connector up.** Without `call_paid_http`, the user sets the
 connector up once, in Claude Desktop: clone its `develop` branch (`git clone -b develop https://github.com/rumblefishdev/stellar-x402`; the default branch does not have these tools yet), build `apps/mcp-local`, and add
-it to `claude_desktop_config.json` with the payer's secret in
-`STELLAR_X402_SECRET_KEY`, a `STELLAR_X402_MAX_PER_CALL` of at least `50000` and
+it to `claude_desktop_config.json` with `STELLAR_X402_NETWORK` set to
+`stellar:pubnet`, the `https` URL of a mainnet Soroban RPC in
+`STELLAR_X402_RPC_URL`, the payer's secret in `STELLAR_X402_SECRET_KEY`, a `STELLAR_X402_MAX_PER_CALL` of at least `50000` and
 a `STELLAR_X402_DAILY_BUDGET`. Then they quit Claude Desktop fully and start it
 again: the server shows under + → Connectors, and its tools are there in a new
 conversation. The steps and a config to copy:
@@ -217,11 +205,17 @@ import { ExactStellarScheme } from '@x402/stellar/exact/client';
 
 const secret = process.env.STELLAR_SECRET_KEY;
 if (!secret) throw new Error('STELLAR_SECRET_KEY is not set');
+// Mainnet has no default RPC: https://developers.stellar.org/docs/data/apis/rpc/providers
+const rpcUrl = process.env.STELLAR_RPC_URL;
+if (!rpcUrl) throw new Error('STELLAR_RPC_URL is not set');
 const [url, body] = process.argv.slice(2);
-const signer = createEd25519Signer(secret, 'stellar:testnet');
+const signer = createEd25519Signer(secret, 'stellar:pubnet');
 const pay = wrapFetchWithPaymentFromConfig(fetch, {
   schemes: [
-    { network: 'stellar:testnet', client: new ExactStellarScheme(signer) },
+    {
+      network: 'stellar:pubnet',
+      client: new ExactStellarScheme(signer, { url: rpcUrl }),
+    },
   ],
   spendControls: { maxAmountPerPayment: '$0.01' }, // a higher price is refused before signing
 });
@@ -240,7 +234,7 @@ console.log(await res.text());
 if (!res.ok) process.exitCode = 1;
 ```
 
-The user puts `STELLAR_SECRET_KEY` in the project's `.env`, which
+The user puts `STELLAR_SECRET_KEY` and `STELLAR_RPC_URL` in the project's `.env`, which
 `--env-file-if-exists` reads without printing it (give it that file's path when
 you run the script from its own directory). An `export` in another terminal does
 not reach this session; it works only if they start you again from that shell.
@@ -431,7 +425,7 @@ done
 | 400         | `{"code": "invalid_id" \| "invalid_query" \| "invalid_body", "message": ...}` | `message` names the bad parameter. Fix it; do not retry as-is.                                                                                                                     |
 | 403         | `{"message": "Forbidden"}`                                                    | Missing, wrong or disabled key. Check the key is set and sent as `x-api-key`. Do not suggest Regenerate. No 401 in production.                                                     |
 | 402         | Terms in the `PAYMENT-REQUIRED` header                                        | Only on `/x402/v1`: the request's price. An x402 client pays it and retries. One that carries a `PAYMENT-RESPONSE` may still settle; without one it was refused: read its `error`. |
-| 403         | `{"code": "sandbox_scope", "message": ...}`                                   | Only on `/x402/v1`: outside the testnet sandbox. Not settled. Use the free key for that request.                                                                                   |
+| 403         | `{"code": "sandbox_scope", "message": ...}`                                   | Only on `/x402/v1` of an environment that takes testnet USDC. Not settled.                                                                                                         |
 | 404         | `{"code": "not_found", "message": ...}`                                       | Unknown asset, one not priced yet, or a wrong path (`"no such route"`). Try `?search=`.                                                                                            |
 | 429         | `{"message": "Too Many Requests"}`                                            | Over 1 request/second. There is no `Retry-After` header: wait at least 1 s and retry.                                                                                              |
 | 429         | `{"message": "Limit Exceeded"}`                                               | Monthly quota spent. Retrying does not help; it resets on the 1st at 00:00 UTC.                                                                                                    |
