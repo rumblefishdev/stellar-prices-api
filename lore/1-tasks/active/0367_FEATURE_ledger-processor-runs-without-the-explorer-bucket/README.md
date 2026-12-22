@@ -56,6 +56,13 @@ history:
     note: >
       1b built: the image, pushed to GHCR by deploy-production.yml after the
       deploy. The package is public, not private (stkrolikiewicz, accepted by okarcz on review of #467).
+  - date: 2026-12-22
+    status: active
+    who: stkrolikiewicz
+    note: >
+      2, 3a and 1a are on production (release #470). 1b merged (#467); the
+      next release builds the first image. 1c built: the IAM user, in Compute.
+      Its key is made in 1d.
 ---
 
 # The ledger processor runs without the explorer's bucket
@@ -153,7 +160,8 @@ Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. With the schedule of
       with its approval; the package is public (changed from private on
       2026-12-21). Built; the first release's run is the proof.
 - [ ] **1c.** The box's keys can do `PutMetricData` on `Prices/Ingest` and
-      nothing else.
+      nothing else. Built, and its policy simulated; the key made in 1d is
+      the proof.
 - [ ] **1d.** The container runs by digest, with a memory limit counted in
       the box's budget, and reaches the store on its Docker network.
 - [ ] **1e.** Every alarm that read Lambda or SQS metrics has a replacement
@@ -301,3 +309,41 @@ Emerged:
 6. **The release job checks the package is public** (review of #467). GitHub's
    docs say a new package starts private, yet the explorer's first push made
    its package public; the job does not rely on either.
+
+## Step 1c, as built (2026-12-22)
+
+- **The user:** `prices-production-ledger-processor-box`, in the Compute stack
+  (`infra/src/lib/ingest-metrics.ts`). One inline statement: the Lambda's grant,
+  from the same function, plus the box's address.
+- **Before the next release:** the seed `/prices/production/box-ip`
+  (`infra/README.md` §5). Without it the release fails on Compute.
+- **Test:** `tools/scripts/ingest-metrics.test.mjs`: the template holds the
+  user and that one statement and nothing else, and the namespace equals
+  `METRIC_NAMESPACE` in `metrics.rs`.
+- **Evidence:** the synthesized Compute template against the live one: the user
+  and its policy are the only new resources, and the Lambda's grant is
+  unchanged. The policy in IAM's simulator: `PutMetricData` allowed for
+  `Prices/Ingest`, denied for `Prices/Oracle`, and ten other actions denied
+  (S3, Secrets Manager, SSM, Lambda, IAM, STS, logs, alarms).
+- **How to rotate the key or remove the user:** `infra/README.md` § The box's
+  metrics user.
+
+### Design decisions
+
+From the plan: our own IAM user (agreed 4), in our CDK.
+
+Emerged:
+
+1. **CDK makes no access key.** The key is made by hand in 1d, straight into
+   the box's secrets. A key in CDK would pass through CloudFormation, and one
+   made now would lie unused until 1d.
+2. **In Compute, not in a stack of its own.** It is two resources, and Compute
+   already holds the grant they share. When 1f removes the Lambda, the user
+   stays.
+3. **The account's first IAM user** (checked 2026-12-22; everyone signs in
+   through SSO, and the explorer's box services use Roles Anywhere). Its key
+   does not expire, so the policy is the limit: whoever holds it can write
+   false `Prices/Ingest` metrics, and with them hide an alarm, but read or
+   change nothing.
+4. **The key works only from the box's address** (review of #471), as the
+   explorer's box roles do. The address is a seed of our own, not in the repo.

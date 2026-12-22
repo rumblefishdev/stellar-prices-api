@@ -405,7 +405,7 @@ portal's Discord application. Register the application and create it as in
 
 ### 5. SSM seeds
 
-Five parameters the stacks or the running Lambdas read, and which CDK
+Six parameters the stacks or the running Lambdas read, and which CDK
 deliberately never creates:
 
 ```bash
@@ -417,6 +417,11 @@ aws ssm put-parameter --type String --name /prices/production/ch-domain \
     --value "$(aws ssm get-parameter --name /platform/production/ch-domain --query Parameter.Value --output text)"
 aws ssm put-parameter --type String --name /prices/production/stellar-network-passphrase \
     --value 'Public Global Stellar Network ; September 2015'
+
+# The ClickHouse server's IPv4, the only address the box's metrics user may
+# publish from (below). When it changes, overwrite this and deploy Compute.
+aws ssm put-parameter --type String --name /prices/production/box-ip \
+    --value "$(aws ssm get-parameter --name /soroban/production/ch-ip --query Parameter.Value --output text)"
 
 # Ledger where live ingestion starts (a ledger sequence). The processor seeds its
 # durable cursor from it on the first cold start, then never reads it again.
@@ -518,12 +523,15 @@ Loading history is a separate, days-long operation. See
 ### Tear-down
 
 ```bash
+# only if the box's metrics user has an access key: delete it first
+aws iam list-access-keys --user-name prices-production-ledger-processor-box
 make -C infra destroy-production
 make -C infra destroy-cicd        # only if you deployed it
 aws secretsmanager delete-secret --force-delete-without-recovery --secret-id <each of the three>
 aws ssm delete-parameters --names /prices/production/ledger-processor/initial-cursor \
     /prices/production/discord-guild-id /prices/production/min-account-age-minutes \
-    /prices/production/ch-domain /prices/production/stellar-network-passphrase
+    /prices/production/ch-domain /prices/production/stellar-network-passphrase \
+    /prices/production/box-ip
 # only if you seeded Slack delivery:
 aws ssm delete-parameters --names /prices/production/slack-workspace-id /prices/production/slack-channel-id
 ```
@@ -578,6 +586,7 @@ namespaces but `Put`/`Delete` only under `/prices/*`.
 | `/prices/{env}/ledger-processor/initial-cursor`        | Compute, at deploy (ledger-processor `INITIAL_CURSOR`) |
 | `/prices/{env}/ch-domain`                              | Compute and EventBridge, at deploy (`CH_DOMAIN`)       |
 | `/prices/{env}/stellar-network-passphrase`             | Compute, at deploy (`STELLAR_NETWORK_PASSPHRASE`)      |
+| `/prices/{env}/box-ip`                                 | Compute, at deploy (the box's metrics user)            |
 | `/prices/{env}/discord-guild-id`                       | api-handler, at runtime                                |
 | `/prices/{env}/min-account-age-minutes`                | api-handler, at runtime                                |
 | `/prices/{env}/slack-workspace-id`, `slack-channel-id` | Observability, at deploy (optional)                    |
@@ -650,6 +659,36 @@ restored to the committed value by the next deploy. That last one bites the
 OAuth bundle: its `redirect_uri` is re-pointed by hand whenever the backend's
 hostname changes (it did on 2026-08-31, task 0194). Rotating a certificate is
 `aws secretsmanager put-secret-value` on the same name. No deploy is needed.
+
+## The box's metrics user
+
+`Prices-{env}-Compute` creates the IAM user `prices-{env}-ledger-processor-box`
+for the ledger processor's service on ch-prod-01 (task 0367). It can publish
+metrics to `Prices/Ingest`, from the box's address (`/prices/{env}/box-ip`), and
+nothing else. From any other address its key is refused.
+
+CDK creates the user, never its access key. An operator makes the key when the
+box first needs it (0367, step 1d) and puts it straight into the box's secrets.
+A user without a key can do nothing.
+
+- **To rotate** (a user can hold two keys):
+  1. Create the second key, put it into the box's secrets and recreate the
+     container: it reads its environment only at the start.
+  2. Check that the new key is in use:
+     `aws iam get-access-key-last-used --access-key-id <new>` gives a time after
+     the recreate. New data in `Prices/Ingest` proves nothing here, because the
+     old key still works.
+  3. Turn the old key off
+     (`aws iam update-access-key --status Inactive --user-name <user> --access-key-id <old>`),
+     check that data still arrives, then delete it. If data stops, set it back
+     to `Active`.
+- **To remove the user** (a tear-down, a rename, or a
+  [rollback](#rollback) to a release from before it): stop the service on the
+  box and delete the user's keys **before** the deploy. CloudFormation cannot
+  delete a user that holds a key. A release still ends as complete then: the
+  policy is gone, so every publish fails, and the user stays. The next release
+  that creates the user fails, because the name is taken. If that happened,
+  delete the leftover keys and the user by hand before that release.
 
 ## The portal's usage-plan handshake
 
