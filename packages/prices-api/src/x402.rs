@@ -156,7 +156,9 @@ fn api_key_from(text: &str) -> Option<String> {
 /// The settings with the API key from the Secrets Manager secret `name`, whose
 /// whole text is the key: on the Lambda no secret value is an environment
 /// variable. Without a name, as in a local run, they stay as they are. A failed
-/// read is logged and payments go without a key: the keyed routes must start
+/// read is tried once more, as the instance keeps the result for its whole
+/// life; a read ends within 2 s, so the start waits about 4 s at most. Then it
+/// is logged and payments go without a key: the keyed routes must start
 /// whatever is wrong with the paid ones.
 #[cfg(feature = "aws-mtls")]
 pub async fn with_key_from_secret(
@@ -165,7 +167,13 @@ pub async fn with_key_from_secret(
 ) -> Option<Settings> {
     let mut settings = settings?;
     if let Some(name) = name {
-        match prices_clickhouse::mtls::fetch_secret_string(&name).await {
+        let mut read = prices_clickhouse::mtls::fetch_secret_string(&name).await;
+        if let Err(error) = &read {
+            tracing::warn!(%error, "x402: the API key's read failed, reading once more");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            read = prices_clickhouse::mtls::fetch_secret_string(&name).await;
+        }
+        match read {
             Ok(text) => settings.api_key = api_key_from(&text),
             Err(error) => {
                 tracing::error!(%error, "x402: no API key was read, payments go without one");

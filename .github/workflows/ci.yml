@@ -245,8 +245,9 @@ jobs:
         env:
           CLICKHOUSE_URL: http://127.0.0.1:9
       # The step above leaves out the tests behind `aws-mtls`: here, that the
-      # API starts when the x402 facilitator's key cannot be read (task 0368).
-      - run: cargo test -p prices-api --features aws-mtls --test x402
+      # x402 facilitator's key is read twice, and that the API starts when it
+      # cannot be read (task 0368).
+      - run: cargo test -p prices-api --features aws-mtls --test x402 --test x402_key_read
       # The store's S3 client sits behind `aws`, which no default build enables,
       # so the step above neither runs `tests/store_answers.rs` nor builds the
       # `serve` binary as its image does (task 0367).
