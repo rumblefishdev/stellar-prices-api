@@ -86,6 +86,13 @@ Production changes only through the release flow (task 0343). The code on
    package is not public, make the package public once in its settings
    (Package settings → Change visibility), then re-run it the same way.
 
+   **A release does not update the processor on the box.** Its container runs the
+   digest pinned in the explorer's repository, `docker-compose.prices.yml`. A new
+   version needs a pull request there with the new digest, then its Ansible role
+   `ingestion` (its
+   [`infra-hetzner/README.md`](https://github.com/rumblefishdev/soroban-block-explorer/blob/develop/infra-hetzner/README.md),
+   "Prices' processor on the box").
+
 5. Apply what is not branch state, from the release commit, and note each in
    the tag's GitHub Release (below).
 
@@ -674,8 +681,9 @@ for the ledger processor's service on ch-prod-01 (task 0367). It can publish
 metrics to `Prices/Ingest`, from the box's address (`/prices/{env}/box-ip`), and
 nothing else. From any other address its key is refused.
 
-CDK creates the user, never its access key. An operator makes the key when the
-box first needs it (0367, step 1d) and puts it straight into the box's secrets.
+CDK creates the user, never its access key. An operator makes the key and puts it
+straight into the box's secrets, `/etc/prices-box/metrics.env`; the command is in
+the explorer's `infra-hetzner/README.md`, "Prices' processor on the box".
 A user without a key can do nothing.
 
 - **To rotate** (a user can hold two keys):
