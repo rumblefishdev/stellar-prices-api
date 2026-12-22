@@ -6,13 +6,13 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use prices_ingest_core::{AssetRegistry, Registries};
 use prices_ledger_processor::{
     cursor::{Cursor, CursorError},
     galexie_key::ledger_s3_key,
-    metrics::{Metric, SAC_CANDIDATES_UNAVAILABLE},
+    metrics::{INGESTION_LAG, Metric, SAC_CANDIDATES_UNAVAILABLE, lag_seconds},
     object_fetcher::{FetchError, LakeRun, ObjectFetcher},
     reconcile::Reconciler,
     serve,
@@ -24,7 +24,8 @@ use stellar_xdr::{
 use tokio::time::{Instant, sleep};
 
 const FIRST: u64 = 70_000_000;
-const BASE_MINUTE: u64 = 1_800_000_000 / 60 * 60;
+/// In the past, so that the lag is above 0.
+const BASE_MINUTE: u64 = 1_700_000_000 / 60 * 60;
 
 fn secs(n: u64) -> Duration {
     Duration::from_secs(n)
@@ -273,4 +274,70 @@ async fn the_registries_are_loaded_again_every_two_hours() {
     assert_eq!(loads.load(Relaxed), 3);
     let last = unavailable.lock().unwrap().last().copied();
     assert_eq!(last, Some(3), "until the second load, at four hours");
+}
+
+/// Each `IngestionLagSeconds` sent: when, and its value.
+async fn lags_sent(store: Store, stop_after: Duration) -> Vec<(u64, f64)> {
+    let started = Instant::now();
+    let sent = Mutex::new(Vec::new());
+    serve_for(store, stop_after, no_load, async |m| {
+        for m in m.iter().filter(|m| m.name == INGESTION_LAG) {
+            assert_eq!(m.values.len(), 1);
+            sent.lock()
+                .unwrap()
+                .push((started.elapsed().as_secs(), m.values[0]));
+        }
+    })
+    .await;
+    sent.into_inner().unwrap()
+}
+
+/// Every failed run here reads ledger 3 again before it fails. If that moved the
+/// lag, it would not grow.
+#[tokio::test(start_paused = true)]
+async fn the_lag_grows_over_failed_runs() {
+    // Asks 1-5 are the first run: ledgers 0-3 and the miss.
+    let store = Store::new(4, |n| match n {
+        1..=5 => Trouble::None,
+        n if n % 2 == 0 => Trouble::None,
+        _ => Trouble::Error,
+    });
+    let sent = lags_sent(store, secs(80)).await;
+    // Failed runs end at 0, 5, 15, 35, 55 and 75 s.
+    let at: Vec<u64> = sent.iter().map(|(at, _)| *at).collect();
+    assert_eq!(at, [0, 35, 75]);
+
+    // Ledger 3, which the run held back, not ledger 2, where the cursor is.
+    let first = sent[0].1;
+    let newest_read = lag_seconds((BASE_MINUTE + 60) as i64, SystemTime::now());
+    assert!((newest_read - first).abs() < 10.0, "{first} {newest_read}");
+    let grown: Vec<f64> = sent.iter().map(|(_, lag)| (lag - first).round()).collect();
+    assert_eq!(grown, [0.0, 35.0, 75.0]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_lag_is_sent_before_a_run_has_succeeded() {
+    let store = Store::new(3, |n| match n {
+        1..=5 => Trouble::Error,
+        _ => Trouble::None,
+    });
+    let sent = lags_sent(store, secs(76)).await;
+    let at: Vec<u64> = sent.iter().map(|(at, _)| *at).collect();
+    assert_eq!(at, [75], "failed at 0, 5, 15, 35 and 55 s");
+}
+
+/// A run that finds no file succeeds, but there is no ledger to count from.
+#[tokio::test(start_paused = true)]
+async fn no_lag_is_sent_while_no_ledger_was_read() {
+    let store = Store::new(0, |_| Trouble::None);
+    assert_eq!(lags_sent(store, secs(60)).await, []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_lag_is_sent_at_most_every_thirty_seconds() {
+    // After the first two, a run every 5 s.
+    let store = Store::new(5, |_| Trouble::None);
+    let sent = lags_sent(store, secs(64)).await;
+    let at: Vec<u64> = sent.iter().map(|(at, _)| *at).collect();
+    assert_eq!(at, [0, 30, 60]);
 }

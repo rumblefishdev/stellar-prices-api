@@ -63,6 +63,12 @@ history:
       2, 3a and 1a are on production (release #470). 1b merged (#467); the
       next release builds the first image. 1c built: the IAM user, in Compute.
       Its key is made in 1d.
+  - date: 2026-12-22
+    status: active
+    who: stkrolikiewicz
+    note: >
+      `IngestionLagSeconds` built, in the Lambda and in `serve`. To be released
+      before 1e. The alarm on it comes one release later and is not agreed yet.
 ---
 
 # The ledger processor runs without the explorer's bucket
@@ -225,11 +231,11 @@ Emerged:
    proposed, not agreed. The reload is done inside the process, not by the clean
    exit that note calls the smallest fix: an exit would need the restart policy
    to be right and would reset the two-minute clock.
-2. **`IngestionLagSeconds` is not in it.** That note puts it in the Lambda first,
-   in a PR of its own. Until then nothing watches the service for a stall but
-   `rollup-freshness-1m`, so it must be there before 1e. It also replaces the
-   Lambda's `Errors` alarm: a failed run publishes no metric, so ClickHouse down
-   or a stalled store shows only in the logs (review of #465).
+2. **`IngestionLagSeconds` is not in it** (added on 2026-12-22, below). That note
+   puts it in the Lambda first, in a PR of its own. Until then nothing watches the
+   service for a stall but `rollup-freshness-1m`, so it must be there before 1e.
+   It also replaces the Lambda's `Errors` alarm: a failed run publishes no metric,
+   so ClickHouse down or a stalled store shows only in the logs (review of #465).
 3. **A missing bucket is an answer** (404), like a missing key: the lake is read at
    once, with no two minutes. It comes from Step 2. **At the start it stops the
    service** (review of #465): a wrong `BUCKET_NAME` would otherwise read the lake
@@ -347,3 +353,39 @@ Emerged:
    change nothing.
 4. **The key works only from the box's address** (review of #471), as the
    explorer's box roles do. The address is a seed of our own, not in the repo.
+
+## `IngestionLagSeconds`, as built (2026-12-22)
+
+The metric of `notes/G-alarms-on-the-box.md`, and only the metric: the two alarms
+of that note are still proposed. The one on the lag comes at least one release
+after the metric, because missing data fires it.
+
+- **What it says:** now, minus the close time of the newest ledger read by the
+  last run that succeeded. "Read" includes the ledgers of the open minute, which
+  a run holds back; counted from the cursor, the lag would swing by a minute.
+- **`serve`** sends it after every turn of its loop, also after a failed run, at
+  most every 30 s, and sends nothing before a run has succeeded. No background
+  task.
+- **The Lambda** sends it in the call that goes out anyway, for a run that wrote
+  candles.
+- **No change in `infra/`:** the namespace is `Prices/Ingest`, which both the
+  Lambda's role and the box's user may write to.
+- **Tests:** `tests/serve_loop.rs` (it grows over failed runs, nothing before the
+  first success, the 30 s limit) and the Lambda's rule in `metrics.rs`.
+- **Not verified:** a datapoint in CloudWatch. The first release that carries it
+  shows the Lambda's; the service's comes with 1e.
+
+### Design decisions
+
+From the plan: all of the above.
+
+Emerged:
+
+1. **A run that succeeds but finds no file does not reset the lag.** It read no
+   ledger, so the newest one stays the newest, and an upstream stall shows. If no
+   run has read a ledger yet, nothing is sent.
+2. **Between successes the lag grows by the process's own clock**, not by the wall
+   clock: a clock corrected in the middle of a stall does not move it, and the
+   tests can run on paused time.
+3. **Never below 0**, as in the explorer's metric of the same name: a validator's
+   clock can be a little ahead of ours.

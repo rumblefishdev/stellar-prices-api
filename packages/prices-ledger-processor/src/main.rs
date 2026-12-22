@@ -225,7 +225,11 @@ async fn handler(
                 // durable and nothing here can reach the `Err` arm below, which
                 // is the sole path that pushes a `BatchItemFailure`. Best-effort:
                 // a CloudWatch failure is a warning, never a redelivered doorbell.
-                let m = metrics::run_metrics(&stats, &lake_run, sac_candidates_loaded);
+                let mut m = metrics::run_metrics(&stats, &lake_run, sac_candidates_loaded);
+                m.extend(metrics::run_lag_metric(
+                    &stats,
+                    std::time::SystemTime::now(),
+                ));
                 if let Err(e) = metrics::publish(&cw, &env_name, &m).await {
                     warn!(error = %e, "cloudwatch metric publish failed (non-fatal)");
                 }

@@ -26,6 +26,8 @@
 //! a warning rather than failing the invocation, and it runs only after the
 //! cursor commit, so a CloudWatch outage can never redeliver a doorbell.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use crate::object_fetcher::LakeRun;
 use crate::reconcile::RunStats;
 
@@ -104,6 +106,13 @@ pub const LAKE_FALLBACK_READS: &str = "LakeFallbackReads";
 /// files, though a lake that hangs rather than refuses adds up to 6 s to every
 /// run. `RollupLagSeconds` tells the two apart.
 pub const LAKE_GAPS: &str = "LakeGaps";
+/// Now, minus the close time of the newest ledger read by the last run that
+/// succeeded (task 0367). A run that fails does not move it, so a processor that
+/// keeps failing shows as a growing lag. Unlike the counts above it is sent while
+/// healthy too: the alarm planned on it takes missing data for a stall.
+///
+/// The Lambda sends it with [`run_lag_metric`], `serve` from its loop.
+pub const INGESTION_LAG: &str = "IngestionLagSeconds";
 
 /// `PutMetricData` accepts at most 150 entries in a datum's `Values` array, so
 /// a run with more INSERTs than that spills into further datums of the same
@@ -114,11 +123,12 @@ pub const LAKE_GAPS: &str = "LakeGaps";
 /// path that is expected to run. Do not size anything against it.
 pub const MAX_VALUES_PER_DATUM: usize = 150;
 
-/// CloudWatch unit for a [`Metric`]. Only the one the ingest path emits — a
+/// CloudWatch unit for a [`Metric`]. Only the ones the ingest path emits — a
 /// wider enum would be dead code here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unit {
     Milliseconds,
+    Seconds,
     /// A plain occurrence count — used by [`FORCED_PARTIAL_FLUSH`], which is a
     /// tally of events, not a duration.
     Count,
@@ -311,6 +321,32 @@ pub fn run_metrics(stats: &RunStats, lake: &LakeRun, sac_candidates_loaded: bool
     m
 }
 
+/// Seconds from a ledger's close (Unix seconds) to `now`. Never below 0: a
+/// validator's clock can be a little ahead of ours.
+pub fn lag_seconds(close_time: i64, now: SystemTime) -> f64 {
+    let now = now.duration_since(UNIX_EPOCH).unwrap_or_default();
+    (now.as_secs_f64() - close_time as f64).max(0.0)
+}
+
+/// One [`INGESTION_LAG`] datapoint.
+pub fn ingestion_lag_metric(seconds: f64) -> Metric {
+    Metric {
+        name: INGESTION_LAG,
+        unit: Unit::Seconds,
+        values: vec![seconds],
+    }
+}
+
+/// The Lambda's lag datapoint (task 0367): only for a run that wrote candles,
+/// about once a minute, whose [`publish`] goes out anyway.
+pub fn run_lag_metric(stats: &RunStats, now: SystemTime) -> Option<Metric> {
+    stats.ch_write.as_ref()?;
+    Some(ingestion_lag_metric(lag_seconds(
+        stats.newest_close_time?,
+        now,
+    )))
+}
+
 /// The CloudWatch client for [`publish`], bounded on purpose: the publish is
 /// best-effort, but without a timeout a stalled endpoint would hold the run
 /// loop, and that is ingestion lag, not a dropped metric. Worst case ~6 s
@@ -371,6 +407,7 @@ pub async fn publish(
                 .set_values(Some(m.values.clone()))
                 .unit(match m.unit {
                     Unit::Milliseconds => StandardUnit::Milliseconds,
+                    Unit::Seconds => StandardUnit::Seconds,
                     Unit::Count => StandardUnit::Count,
                 })
                 .dimensions(dimension.clone())
@@ -441,6 +478,31 @@ mod tests {
         assert_eq!(m.len(), 1);
         assert_eq!(m[0].name, LAKE_GAPS);
         assert_eq!(m[0].values, vec![3.0]);
+    }
+
+    /// Task 0367: from the newest ledger read, not from the cursor.
+    #[test]
+    fn the_lambdas_lag_goes_out_only_with_a_run_that_wrote_candles() {
+        let now = UNIX_EPOCH + std::time::Duration::from_millis(1_000_004_500);
+        let held = RunStats {
+            newest_close_time: Some(1_000_000),
+            ..Default::default()
+        };
+        assert_eq!(run_lag_metric(&held, now), None, "no candle written");
+
+        let wrote = RunStats {
+            ch_write: Some(WriteLatency::default()),
+            ..held
+        };
+        let m = run_lag_metric(&wrote, now).unwrap();
+        assert_eq!(m.name, "IngestionLagSeconds");
+        assert_eq!(m.unit, Unit::Seconds);
+        assert_eq!(m.values, vec![4.5]);
+    }
+
+    #[test]
+    fn a_ledger_closed_ahead_of_our_clock_is_no_lag() {
+        assert_eq!(lag_seconds(1, UNIX_EPOCH), 0.0);
     }
 
     #[test]
