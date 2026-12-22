@@ -50,6 +50,8 @@ jobs:
               # the env var is a pure-infra edit.
               - 'infra/src/lib/stacks/compute-stack.ts'
               - 'infra/src/lib/types.ts'
+              # It names the secrets `openapi:verify-routes` checks on the handler.
+              - 'infra/src/lib/mtls.ts'
               # `redocly` is a devDependency and this is the only job that runs
               # it. Without these, a PR that drops or bumps it merges green and
               # the failure lands on the next author to touch packages/**.
@@ -249,6 +251,10 @@ jobs:
       - run: cargo test --workspace
         env:
           CLICKHOUSE_URL: http://127.0.0.1:9
+      # The step above leaves out the tests behind `aws-mtls`: here, that the
+      # x402 facilitator's key is read twice, and that the API starts when it
+      # cannot be read (task 0368).
+      - run: cargo test -p prices-api --features aws-mtls --test x402 --test x402_key_read
       # The store's S3 client sits behind `aws`, which no default build enables,
       # so the step above neither runs `tests/store_answers.rs` nor builds the
       # `serve` binary as its image does (task 0367).

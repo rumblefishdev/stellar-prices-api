@@ -26,8 +26,9 @@ async fn main() {
 
     let config = AppConfig::from_env();
 
-    // The cold start reads one source: the mTLS bundle below. The portal's
-    // five (the Discord OAuth secret and four SSM parameters) load on the
+    // The cold start reads two secrets, at once: the mTLS bundle and the x402
+    // facilitator's API key, both below. The portal's five (the Discord
+    // OAuth secret and four SSM parameters) load on the
     // first portal request that needs them (`prices_api::portal::sources`),
     // so a burst of `/v1` cold starts makes no Parameter Store read, and a
     // failed portal read costs that one request rather than the environment
@@ -37,18 +38,26 @@ async fn main() {
     // AppState across warm invocations. `client_from_lambda_env` reads
     // MTLS_SECRET_NAME + CH_DOMAIN (set by CDK) and fetches the cert bundle from
     // the Parameters & Secrets Lambda Extension.
-    let state = if config.ch_enabled {
-        let ch = prices_clickhouse::mtls::client_from_lambda_env(prices_clickhouse::PROD_DATABASE)
-            .await
-            .expect("failed to build mTLS ClickHouse client at cold start");
-        AppState::new(ch)
-    } else {
-        AppState::without_ch()
+    let state = async {
+        if config.ch_enabled {
+            let ch =
+                prices_clickhouse::mtls::client_from_lambda_env(prices_clickhouse::PROD_DATABASE)
+                    .await
+                    .expect("failed to build mTLS ClickHouse client at cold start");
+            AppState::new(ch)
+        } else {
+            AppState::without_ch()
+        }
     };
 
-    // The paid routes (task 0356), when `X402_PAY_TO` is set. Nothing is read
-    // here: the facilitator is asked on the first request to a paid route.
-    let x402 = prices_api::x402::Settings::from_env();
+    // The paid routes (task 0356), when `X402_PAY_TO` is set. Only their API
+    // key is read here: the facilitator is asked on the first request to a
+    // paid route.
+    let x402 = prices_api::x402::with_key_from_secret(
+        prices_api::x402::Settings::from_env(),
+        std::env::var("X402_API_KEY_SECRET_NAME").ok(),
+    );
+    let (state, x402) = tokio::join!(state, x402);
     // The resource guard goes on last, over the paid routes too (task 0357).
     let app = prices_api::x402::mount(app(&config, state.clone()), x402.as_ref(), &config, state)
         .layer(axum::middleware::from_fn(within_its_resource));

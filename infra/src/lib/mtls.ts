@@ -159,6 +159,20 @@ export function hubTokenSecretName(envName: string): string {
 }
 
 /**
+ * Secrets Manager secret name holding the API key the paid routes send to the
+ * x402 facilitator — the value `X402_API_KEY_SECRET_NAME` resolves to at Lambda
+ * runtime (see `packages/prices-api/src/x402.rs`). The secret's whole text is
+ * the key, not JSON. Created out-of-band by the operator, never by CDK, as
+ * {@link portalOauthSecretName} is; without it payments go without a key.
+ *
+ *   x402ApiKeySecretName('production')
+ *     === 'prices/production/x402/api-key'
+ */
+export function x402ApiKeySecretName(envName: string): string {
+  return `prices/${envName}/x402/api-key`;
+}
+
+/**
  * Build the wildcard-suffixed Secrets Manager ARN for a secret name.
  *
  * AWS Secrets Manager appends a random 6-char suffix to every secret

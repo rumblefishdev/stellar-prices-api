@@ -35,6 +35,7 @@ pub fn settings(facilitator: &MockFacilitator, network: &str) -> Settings {
         pay_to: PAY_TO.to_owned(),
         network: network.to_owned(),
         facilitator_url: facilitator.url.clone(),
+        api_key: None,
         price_usd: "0.001".to_owned(),
         price_heavy_usd: "0.005".to_owned(),
         sandbox_assets: vec!["native".to_owned(), USDC.to_owned()],
@@ -122,6 +123,7 @@ pub const TRANSACTION: &str = "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4f
 pub struct MockFacilitator {
     pub url: String,
     asked: Arc<Mutex<Vec<String>>>,
+    authorized: Arc<Mutex<Vec<(String, String)>>>,
     down: Arc<Mutex<bool>>,
 }
 
@@ -131,6 +133,7 @@ impl MockFacilitator {
         let mock = Self {
             url: String::new(),
             asked: Arc::default(),
+            authorized: Arc::default(),
             down: Arc::default(),
         };
         let app = Router::new()
@@ -154,6 +157,11 @@ impl MockFacilitator {
         self.asked.lock().unwrap().clone()
     }
 
+    /// The path and the `Authorization` header of each request that had one, in order.
+    pub fn authorized(&self) -> Vec<(String, String)> {
+        self.authorized.lock().unwrap().clone()
+    }
+
     pub fn settled(&self) -> usize {
         self.asked()
             .iter()
@@ -162,8 +170,18 @@ impl MockFacilitator {
     }
 }
 
-async fn answer(State(mock): State<MockFacilitator>, uri: Uri) -> impl IntoResponse {
+async fn answer(
+    State(mock): State<MockFacilitator>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> impl IntoResponse {
     mock.asked.lock().unwrap().push(uri.path().to_owned());
+    if let Some(authorization) = headers.get("authorization") {
+        mock.authorized.lock().unwrap().push((
+            uri.path().to_owned(),
+            authorization.to_str().unwrap().to_owned(),
+        ));
+    }
     let kind = |network: &str| {
         json!({
             "x402Version": 2,

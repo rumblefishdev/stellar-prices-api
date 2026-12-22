@@ -527,7 +527,7 @@ Loading history is a separate, days-long operation. See
 aws iam list-access-keys --user-name prices-production-ledger-processor-box
 make -C infra destroy-production
 make -C infra destroy-cicd        # only if you deployed it
-aws secretsmanager delete-secret --force-delete-without-recovery --secret-id <each of the three>
+aws secretsmanager delete-secret --force-delete-without-recovery --secret-id <each of the three, and prices/{env}/x402/api-key>
 aws ssm delete-parameters --names /prices/production/ledger-processor/initial-cursor \
     /prices/production/discord-guild-id /prices/production/min-account-age-minutes \
     /prices/production/ch-domain /prices/production/stellar-network-passphrase \
@@ -645,7 +645,7 @@ that never reaches a Lambda.
 ## Secrets: CDK owns the name, the operator owns the value
 
 `SecretsStack` creates no secrets. It publishes three **names**, and
-`ComputeStack` grants each Lambda read on exactly the one it needs:
+`ComputeStack` grants each Lambda read on exactly those it needs:
 
 | Secret                                                | Holds                                                             | Created in                       |
 | ----------------------------------------------------- | ----------------------------------------------------------------- | -------------------------------- |
@@ -659,6 +659,13 @@ restored to the committed value by the next deploy. That last one bites the
 OAuth bundle: its `redirect_uri` is re-pointed by hand whenever the backend's
 hostname changes (it did on 2026-08-31, task 0194). Rotating a certificate is
 `aws secretsmanager put-secret-value` on the same name. No deploy is needed.
+
+An environment with paid routes (`x402` in its config) needs one more secret:
+`prices/{env}/x402/api-key`, the API key the paid routes send to the
+x402 facilitator. Its whole text is the key, not JSON, and the operator creates
+it like the others. The api-handler reads it at cold start, so running
+environments take a new value only after a recycle. Without it an error is
+logged and payments go without a key.
 
 ## The box's metrics user
 

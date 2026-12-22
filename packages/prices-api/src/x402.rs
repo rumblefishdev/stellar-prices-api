@@ -77,19 +77,36 @@ const SANDBOX_BATCH: usize = 5;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 /// The paid routes' settings, from the environment.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Settings {
     /// The Stellar account that is paid. The service holds no key for it.
     pub pay_to: String,
     /// `stellar:testnet` or `stellar:pubnet`: the network the USDC is paid on.
     pub network: String,
     pub facilitator_url: String,
+    /// The key sent to the facilitator as `Authorization: Bearer`; `None` sends none.
+    pub api_key: Option<String>,
     /// USD for one `price` request, as a decimal.
     pub price_usd: String,
     /// USD for one `ohlcv` or `batch` request.
     pub price_heavy_usd: String,
     /// The assets the sandbox sells; read only while `network` is testnet.
     pub sandbox_assets: Vec<String>,
+}
+
+/// Says whether an API key is set, never the key: debug output ends up in logs.
+impl std::fmt::Debug for Settings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Settings")
+            .field("pay_to", &self.pay_to)
+            .field("network", &self.network)
+            .field("facilitator_url", &self.facilitator_url)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
+            .field("price_usd", &self.price_usd)
+            .field("price_heavy_usd", &self.price_heavy_usd)
+            .field("sandbox_assets", &self.sandbox_assets)
+            .finish()
+    }
 }
 
 impl Settings {
@@ -113,6 +130,7 @@ impl Settings {
                 "X402_FACILITATOR_URL",
                 "https://x402-facilitator.sorobanscan.com",
             ),
+            api_key: api_key_from(&var("X402_API_KEY", "")),
             price_usd: var("X402_PRICE_USD", "0.001"),
             price_heavy_usd: var("X402_PRICE_HEAVY_USD", "0.005"),
             sandbox_assets: var(
@@ -127,11 +145,50 @@ impl Settings {
     }
 }
 
+/// The API key from its text; an empty one is unset.
+fn api_key_from(text: &str) -> Option<String> {
+    match text.trim() {
+        "" => None,
+        key => Some(key.to_owned()),
+    }
+}
+
+/// The settings with the API key from the Secrets Manager secret `name`, whose
+/// whole text is the key: on the Lambda no secret value is an environment
+/// variable. Without a name, as in a local run, they stay as they are. A failed
+/// read is tried once more, as the instance keeps the result for its whole
+/// life; a read ends within 2 s, so the start waits about 4 s at most. Then it
+/// is logged and payments go without a key: the keyed routes must start
+/// whatever is wrong with the paid ones.
+#[cfg(feature = "aws-mtls")]
+pub async fn with_key_from_secret(
+    settings: Option<Settings>,
+    name: Option<String>,
+) -> Option<Settings> {
+    let mut settings = settings?;
+    if let Some(name) = name {
+        let mut read = prices_clickhouse::mtls::fetch_secret_string(&name).await;
+        if let Err(error) = &read {
+            tracing::warn!(%error, "x402: the API key's read failed, reading once more");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            read = prices_clickhouse::mtls::fetch_secret_string(&name).await;
+        }
+        match read {
+            Ok(text) => settings.api_key = api_key_from(&text),
+            Err(error) => {
+                tracing::error!(%error, "x402: no API key was read, payments go without one");
+            }
+        }
+    }
+    Some(settings)
+}
+
 /// `app` with the paid routes, when there are settings and they are valid.
 ///
 /// A malformed setting (an address, a price, the network, a facilitator URL that
 /// does not parse) is logged and leaves `app` as it was; a well-formed wrong
-/// one mounts the routes, which then answer `5xx`. The keyed routes must start whatever is
+/// one mounts the routes, which then answer `5xx`. A wrong API key mounts them
+/// too, and a payment gets `402`. The keyed routes must start whatever is
 /// wrong here.
 pub fn mount(
     app: Router,
@@ -164,8 +221,11 @@ fn routes(
         "stellar:pubnet" => Network::Pubnet,
         other => return Err(format!("X402_NETWORK is {other:?}").into()),
     };
-    let facilitator =
+    let mut facilitator =
         Facilitator::new(&settings.facilitator_url)?.with_timeout(FACILITATOR_TIMEOUT);
+    if let Some(key) = &settings.api_key {
+        facilitator = facilitator.with_api_key(key);
+    }
     let mut gate = PaymentGate::lazy(facilitator).on_event(log);
     // The 402 and the catalog's listing name each route by this address.
     if let Some(base_url) = &config.base_url {
@@ -408,6 +468,12 @@ mod tests {
     use super::*;
 
     const USDC: &str = "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
+
+    #[test]
+    fn an_empty_api_key_is_unset_and_a_set_one_is_trimmed() {
+        assert_eq!(api_key_from(" \n"), None);
+        assert_eq!(api_key_from("test-key\n").as_deref(), Some("test-key"));
+    }
 
     #[test]
     fn the_sandbox_sells_a_listed_asset_only_as_it_is_written() {

@@ -206,6 +206,79 @@ async fn a_listed_asset_passes_the_sandbox_however_the_path_writes_it() {
 }
 
 #[tokio::test]
+async fn the_facilitator_gets_the_api_key_only_when_one_is_set() {
+    for (api_key, authorized) in [
+        (
+            Some("a-test-key"),
+            vec![("/verify".to_owned(), "Bearer a-test-key".to_owned())],
+        ),
+        (None, vec![]),
+    ] {
+        let facilitator = MockFacilitator::start().await;
+        let settings = Settings {
+            api_key: api_key.map(str::to_owned),
+            ..settings(&facilitator, "stellar:testnet")
+        };
+        let seller = seller(Some(&settings), &config(&[]), AppState::without_ch());
+
+        // The sandbox refuses the asset after the payment is verified.
+        let uri = format!("/x402/v1/assets/{AQUA}/price");
+        let (status, _, _) = pay(&seller, &uri, None).await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(facilitator.asked(), ["/supported", "/verify"]);
+        assert_eq!(facilitator.authorized(), authorized);
+    }
+}
+
+#[tokio::test]
+async fn a_key_no_header_can_carry_costs_the_payment_and_not_the_routes() {
+    let facilitator = MockFacilitator::start().await;
+    let settings = Settings {
+        api_key: Some("two\nlines".to_owned()),
+        ..settings(&facilitator, "stellar:testnet")
+    };
+    let seller = seller(Some(&settings), &config(&[]), AppState::without_ch());
+
+    let uri = "/x402/v1/assets/native/price";
+    let (unpaid, _, _) = send(&seller, request(uri, None, None)).await;
+    let (paid, _, _) = pay(&seller, uri, None).await;
+
+    assert_eq!(unpaid, StatusCode::PAYMENT_REQUIRED);
+    assert_eq!(paid, StatusCode::PAYMENT_REQUIRED);
+    // The payment never left: only the terms were asked for.
+    assert_eq!(facilitator.asked(), ["/supported"]);
+}
+
+/// No secrets extension listens here, so any read fails.
+#[cfg(feature = "aws-mtls")]
+#[tokio::test]
+async fn a_key_that_cannot_be_read_leaves_the_paid_routes_without_one() {
+    use prices_api::x402::with_key_from_secret;
+
+    let facilitator = MockFacilitator::start().await;
+    let settings = settings(&facilitator, "stellar:testnet");
+    let name = Some("prices/test/x402/api-key".to_owned());
+
+    let settings = with_key_from_secret(Some(settings), name).await;
+    assert_eq!(settings.unwrap().api_key, None);
+}
+
+#[tokio::test]
+async fn debug_output_does_not_show_the_api_key() {
+    let facilitator = MockFacilitator::start().await;
+    let settings = Settings {
+        api_key: Some("a-test-key".to_owned()),
+        ..settings(&facilitator, "stellar:testnet")
+    };
+
+    let debug = format!("{settings:?}");
+
+    assert!(debug.contains(PAY_TO), "{debug}");
+    assert!(!debug.contains("a-test-key"), "{debug}");
+}
+
+#[tokio::test]
 async fn on_pubnet_there_is_no_sandbox() {
     let facilitator = MockFacilitator::start().await;
     let seller = seller(
