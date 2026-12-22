@@ -91,6 +91,11 @@ jobs:
               # touches the subscriber, must run it.
               - 'packages/prices-api/src/portal/sources.rs'
               - 'packages/prices-api/src/main.rs'
+              # `METRIC_NAMESPACE` must equal the namespace the IAM grants name
+              # (task 0367): `tools/scripts/ingest-metrics.test.mjs`, run by
+              # this job, compares the two, so a PR that only changes the Rust
+              # side must run it.
+              - 'packages/prices-ledger-processor/src/metrics.rs'
 
   typescript:
     name: TypeScript (lint, build, typecheck, test)

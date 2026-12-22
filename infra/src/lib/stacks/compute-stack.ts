@@ -477,8 +477,17 @@ export class ComputeStack extends cdk.Stack {
     }
 
     this.ledgerProcessorRole.addToPrincipalPolicy(publishIngestMetrics());
-    // The same grant for the processor on the box (task 0367, step 1c).
-    createBoxMetricsUser(this, config.envName);
+    // The same grant, from the box's address only, for the processor on the box
+    // (task 0367, step 1c). The address is an operator seed (infra/README.md
+    // §5): it stays out of this repo, and a changed one needs a deploy.
+    createBoxMetricsUser(
+      this,
+      envName,
+      ssm.StringParameter.valueForStringParameter(
+        this,
+        `/prices/${envName}/box-ip`,
+      ),
+    );
     this.ledgerProcessorRole.addToPrincipalPolicy(
       new iam.PolicyStatement({
         sid: 'XRayWrite',

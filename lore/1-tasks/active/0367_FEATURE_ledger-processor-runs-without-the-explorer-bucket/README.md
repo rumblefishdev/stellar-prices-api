@@ -313,8 +313,10 @@ Emerged:
 ## Step 1c, as built (2026-12-22)
 
 - **The user:** `prices-production-ledger-processor-box`, in the Compute stack
-  (`infra/src/lib/ingest-metrics.ts`). One inline statement, the same function
-  that grants the Lambda's role, so the two cannot differ.
+  (`infra/src/lib/ingest-metrics.ts`). One inline statement: the Lambda's grant,
+  from the same function, plus the box's address.
+- **Before the next release:** the seed `/prices/production/box-ip`
+  (`infra/README.md` §5). Without it the release fails on Compute.
 - **Test:** `tools/scripts/ingest-metrics.test.mjs`: the template holds the
   user and that one statement and nothing else, and the namespace equals
   `METRIC_NAMESPACE` in `metrics.rs`.
@@ -343,3 +345,5 @@ Emerged:
    does not expire, so the policy is the limit: whoever holds it can write
    false `Prices/Ingest` metrics, and with them hide an alarm, but read or
    change nothing.
+4. **The key works only from the box's address** (review of #471), as the
+   explorer's box roles do. The address is a seed of our own, not in the repo.

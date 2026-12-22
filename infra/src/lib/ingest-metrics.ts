@@ -15,8 +15,8 @@ import type { Construct } from 'constructs';
 export const INGEST_METRICS_NAMESPACE = 'Prices/Ingest';
 
 /**
- * `PutMetricData` on the one namespace, for the Lambda's role and the box's
- * user alike. The action has no resource-level scoping, so the condition is the
+ * `PutMetricData` on the one namespace: the Lambda's grant, and the base of the
+ * box user's. The action has no resource-level scoping, so the condition is the
  * scope.
  */
 export function publishIngestMetrics(): iam.PolicyStatement {
@@ -32,7 +32,9 @@ export function publishIngestMetrics(): iam.PolicyStatement {
 
 /**
  * The identity of the processor's service on ch-prod-01, which has no role to
- * assume. It publishes metrics and can do nothing else.
+ * assume. It publishes metrics and can do nothing else, and only from the box's
+ * own address (`boxIp`, one IPv4): its key does not expire, so a copy of it must
+ * be worth nothing elsewhere.
  *
  * No access key here: an operator makes it by hand (`infra/README.md` § The
  * box's metrics user), so no template and no stack output ever holds one.
@@ -40,10 +42,13 @@ export function publishIngestMetrics(): iam.PolicyStatement {
 export function createBoxMetricsUser(
   scope: Construct,
   envName: string,
+  boxIp: string,
 ): iam.User {
   const user = new iam.User(scope, 'BoxMetricsUser', {
     userName: `prices-${envName}-ledger-processor-box`,
   });
-  user.addToPolicy(publishIngestMetrics());
+  const fromBox = publishIngestMetrics();
+  fromBox.addCondition('IpAddress', { 'aws:SourceIp': `${boxIp}/32` });
+  user.addToPolicy(fromBox);
   return user;
 }
