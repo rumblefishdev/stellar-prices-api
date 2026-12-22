@@ -27,8 +27,8 @@ async fn main() {
     let config = AppConfig::from_env();
 
     // The cold start reads two secrets, at once: the mTLS bundle and the x402
-    // facilitator's API key, both below. The portal's five
-    // (the Discord OAuth secret and four SSM parameters) load on the
+    // facilitator's API key, both below. The portal's five (the Discord
+    // OAuth secret and four SSM parameters) load on the
     // first portal request that needs them (`prices_api::portal::sources`),
     // so a burst of `/v1` cold starts makes no Parameter Store read, and a
     // failed portal read costs that one request rather than the environment

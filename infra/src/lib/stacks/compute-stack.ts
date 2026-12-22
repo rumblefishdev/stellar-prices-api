@@ -1092,7 +1092,7 @@ export class ComputeStack extends cdk.Stack {
         PORTAL_WEB_ORIGIN: config.portalWebOrigin,
         // The paid routes under `/x402/v1/` (task 0356). Without
         // `X402_PAY_TO` the handler mounts none of them. An address, a network
-        // name, two prices and the NAME of the facilitator's API key: nothing
+        // name, two prices and the NAME of the API key's secret: nothing
         // here is a secret, and the service holds no key for the account.
         ...(config.x402
           ? {

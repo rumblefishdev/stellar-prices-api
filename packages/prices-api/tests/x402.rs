@@ -50,10 +50,6 @@ async fn a_wrong_setting_leaves_the_application_running_without_paid_routes() {
             price_usd: "free".to_owned(),
             ..settings(&facilitator, "stellar:testnet")
         },
-        Settings {
-            api_key: "two\nlines".to_owned(),
-            ..settings(&facilitator, "stellar:testnet")
-        },
         settings(&facilitator, "stellar:mainnet"),
     ] {
         let seller = seller(Some(&wrong), &config(&[]), AppState::without_ch());

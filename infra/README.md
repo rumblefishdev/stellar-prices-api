@@ -492,7 +492,7 @@ Loading history is a separate, days-long operation. See
 ```bash
 make -C infra destroy-production
 make -C infra destroy-cicd        # only if you deployed it
-aws secretsmanager delete-secret --force-delete-without-recovery --secret-id <each of the three>
+aws secretsmanager delete-secret --force-delete-without-recovery --secret-id <each of the three, and prices/{env}/x402-facilitator-api-key>
 aws ssm delete-parameters --names /prices/production/ledger-processor/initial-cursor \
     /prices/production/discord-guild-id /prices/production/min-account-age-minutes
 # only if you seeded Slack delivery:
@@ -607,7 +607,7 @@ that never reaches a Lambda.
 ## Secrets: CDK owns the name, the operator owns the value
 
 `SecretsStack` creates no secrets. It publishes three **names**, and
-`ComputeStack` grants each Lambda read on exactly the one it needs:
+`ComputeStack` grants each Lambda read on exactly those it needs:
 
 | Secret                                                | Holds                                                             | Created in                       |
 | ----------------------------------------------------- | ----------------------------------------------------------------- | -------------------------------- |

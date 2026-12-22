@@ -46,7 +46,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{HeaderValue, StatusCode};
+use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::{MethodRouter, get, post};
 use axum::{Extension, Router};
@@ -170,9 +170,9 @@ pub async fn with_key_from_secret(
 /// `app` with the paid routes, when there are settings and they are valid.
 ///
 /// A malformed setting (an address, a price, the network, a facilitator URL that
-/// does not parse, an API key no header can carry) is logged and leaves `app` as
-/// it was; a well-formed wrong one mounts the routes, which then answer `5xx`, or
-/// `402` to a payment when it is the key. The keyed routes must start whatever is
+/// does not parse) is logged and leaves `app` as it was; a well-formed wrong
+/// one mounts the routes, which then answer `5xx`. A wrong API key mounts them
+/// too, and a payment gets `402`. The keyed routes must start whatever is
 /// wrong here.
 pub fn mount(
     app: Router,
@@ -208,8 +208,6 @@ fn routes(
     let mut facilitator =
         Facilitator::new(&settings.facilitator_url)?.with_timeout(FACILITATOR_TIMEOUT);
     if !settings.api_key.is_empty() {
-        HeaderValue::from_str(&settings.api_key)
-            .map_err(|_| "the x402 API key has a character no header can carry")?;
         facilitator = facilitator.with_api_key(&settings.api_key);
     }
     let mut gate = PaymentGate::lazy(facilitator).on_event(log);
