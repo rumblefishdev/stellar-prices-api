@@ -16,6 +16,10 @@ history:
     status: developing
     who: stkrolikiewicz
     note: '1b: the package is public (stkrolikiewicz, accepted by okarcz on review of #467).'
+  - date: 2026-12-22
+    status: developing
+    who: stkrolikiewicz
+    note: '1e: a new image on the box before the cutover, one that sends the lag.'
 ---
 
 # Step 1 in full
@@ -82,6 +86,19 @@ Before it:
   reconciler once per record, so a plain scheduled event fails to parse and
   an empty `Records` starts no run.
 - Settle the alarms (below).
+- **Put an image that sends `IngestionLagSeconds` on the box.** The one pinned
+  on 2026-12-22, of `prod-2026-12-22-2`, does not: the metric (#473) was merged
+  after that release. Releasing it is not enough, because a release does not
+  change the box.
+  1. Release #473. The run's summary prints the digest, job `box-image`.
+  2. Put that digest, and the release's name in the comment above it, in the
+     explorer's `docker-compose.prices.yml`, by pull request.
+  3. Run its role with `--tags ingestion` and pull the image on the box (its
+     `infra-hetzner/README.md`, "Prices' processor on the box", Prepare).
+
+  Nothing fails if this is skipped. The service runs, but its lag is never sent:
+  an alarm on it would fire on missing data, and without one only
+  `rollup-freshness-1m` notices a stall.
 
 Then:
 
