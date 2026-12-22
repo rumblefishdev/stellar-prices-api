@@ -52,8 +52,9 @@ image has not yet read a ledger file from versitygw.
 
 ## For 1e
 
-- `IngestionLagSeconds` must be released before it, or only
-  `rollup-freshness-1m` notices a stall on the box.
+- `IngestionLagSeconds` must be released before it, and the image above replaced
+  by that release's: it does not send the metric (`G-service-on-the-box.md`, 1e,
+  "Before it"). Otherwise only `rollup-freshness-1m` notices a stall on the box.
 - **Check that the public lake is live before the switch.** It is the service's
   fallback and what the Lambda reads after a rollback, and it stops at times: no
   new file from 12:22 UTC on 2026-12-22, still none at 13:12; over 84 minutes on
