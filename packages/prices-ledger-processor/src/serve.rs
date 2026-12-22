@@ -9,13 +9,13 @@
 
 use std::future::Future;
 use std::pin::pin;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use tokio::time::{Instant, sleep, timeout};
 use tracing::{error, info, warn};
 
 use crate::cursor::Cursor;
-use crate::metrics::{Metric, run_metrics};
+use crate::metrics::{Metric, ingestion_lag_metric, lag_seconds, run_metrics};
 use crate::object_fetcher::{LakeRun, ObjectFetcher};
 use crate::reconcile::Reconciler;
 use crate::sink::{CandleSink, ColdStart, SinkError};
@@ -32,6 +32,10 @@ const RUN_TIMEOUT: Duration = Duration::from_secs(60);
 /// The longest one metric publish may take. The CloudWatch client gives up
 /// after 6 s by itself; this holds whatever it does.
 const PUBLISH_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The lag is sent at most this often: while runs succeed, still at least once in
+/// each minute, the period of the alarm planned on it.
+const LAG_EVERY: Duration = Duration::from_secs(30);
 
 /// Wait after a run that moved nothing: about one ledger's time, the pace of the
 /// Lambda's doorbells.
@@ -74,22 +78,28 @@ pub async fn run<F, C, S>(
     let mut stop = pin!(stop);
     let mut failures_in_a_row = 0;
     let mut loaded_at = Instant::now();
+    // The lag at the end of the last run that succeeded, and when that was. It
+    // grows from there by itself; a run that failed does not touch it.
+    let mut lag: Option<(f64, Instant)> = None;
+    let mut lag_sent_at: Option<Instant> = None;
     loop {
         // Per run, so a failed run's lake reads are not counted in the next.
         lake_run.start();
-        let wait = match timeout(RUN_TIMEOUT, reconciler.run(MAX_ITERATIONS)).await {
+        let (wait, mut metrics) = match timeout(RUN_TIMEOUT, reconciler.run(MAX_ITERATIONS)).await {
             Ok(Ok(stats)) => {
                 failures_in_a_row = 0;
                 lake_run.succeeded();
-                let metrics = run_metrics(&stats, lake_run, sac_candidates_loaded);
-                if timeout(PUBLISH_TIMEOUT, publish(metrics)).await.is_err() {
-                    warn!(limit = ?PUBLISH_TIMEOUT, "metric publish cut (non-fatal)");
+                // A run that found no file read no ledger: the one before it is
+                // still the newest, and its lag goes on growing.
+                if let Some(close_time) = stats.newest_close_time {
+                    lag = Some((lag_seconds(close_time, SystemTime::now()), Instant::now()));
                 }
-                if stats.end_cursor == stats.start_cursor {
+                let wait = if stats.end_cursor == stats.start_cursor {
                     IDLE_WAIT
                 } else {
                     Duration::ZERO
-                }
+                };
+                (wait, run_metrics(&stats, lake_run, sac_candidates_loaded))
             }
             failed => {
                 failures_in_a_row += 1;
@@ -102,9 +112,20 @@ pub async fn run<F, C, S>(
                         error!(limit = ?RUN_TIMEOUT, failures_in_a_row, ?wait, "reconcile cut — will retry")
                     }
                 }
-                wait
+                (wait, Vec::new())
             }
         };
+        if let Some((seconds, since)) = lag
+            && lag_sent_at.is_none_or(|at| at.elapsed() >= LAG_EVERY)
+        {
+            lag_sent_at = Some(Instant::now());
+            metrics.push(ingestion_lag_metric(
+                seconds + since.elapsed().as_secs_f64(),
+            ));
+        }
+        if timeout(PUBLISH_TIMEOUT, publish(metrics)).await.is_err() {
+            warn!(limit = ?PUBLISH_TIMEOUT, "metric publish cut (non-fatal)");
+        }
         tokio::select! {
             biased;
             () = &mut stop => return,

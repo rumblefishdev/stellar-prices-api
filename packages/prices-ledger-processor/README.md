@@ -77,6 +77,12 @@ One process, one runner: never beside the Lambda, two would race the cursor.
   lake: a corrupt file fails every run as a decode error, and a store slower
   than ~5 s a file cannot deliver a minute's 12 files in one run. Both stall the
   service, as they stall the Lambda, and only an alarm on the lag sees it.
+- **The lag.** `IngestionLagSeconds`, in `Prices/Ingest`: now, minus the close
+  time of the newest ledger read by the last run that succeeded. It is sent after
+  every turn of the loop, also after a failed run, at most every 30 s, so a
+  service that keeps failing shows as a growing lag. Before a run has read a
+  ledger and succeeded nothing is sent. The Lambda sends the same metric with
+  each run that wrote candles, about once a minute. No alarm reads it yet.
 - **Every 2 h** it loads the assets, the pools, the decimals and the `is_sac` set
   again, which the Lambda gets from its cold starts.
 - **Stop:** SIGTERM ends it after the run it is on, 70 s at most. Give the

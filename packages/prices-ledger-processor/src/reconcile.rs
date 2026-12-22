@@ -101,6 +101,9 @@ pub enum ReconcileError {
 pub struct RunStats {
     pub start_cursor: u64,
     pub end_cursor: u64,
+    /// Close time (Unix seconds) of the newest ledger this run read, held back
+    /// or not. `None` when it read none. The lag is counted from it (task 0367).
+    pub newest_close_time: Option<i64>,
     pub ledgers_persisted: u64,
     /// Ledgers this run decoded but deliberately did NOT write, because they
     /// belong to a minute still being filled (task 0282). They are re-read next
@@ -281,6 +284,7 @@ where
         // whole-minute boundary derived from `ledger_minutes` after the loop,
         // not to this — see the task-0282 block below.
         let mut current = start;
+        let mut newest_close_time = None;
         let mut persisted = 0u64;
 
         // Accumulate across the whole contiguous run, then flush only the
@@ -364,9 +368,11 @@ where
                 }
                 oracle.extend(sob.oracle);
                 let seq = ledger_sequence(lcm) as u64;
+                let close_time = ledger_close_time(lcm);
+                newest_close_time = newest_close_time.max(Some(close_time));
                 // Same bucketing the accumulator uses (`bucket.rs::merge`), so
                 // these minute keys and the candle keys cannot drift apart.
-                let minute = (ledger_close_time(lcm) as u32 / 60) * 60;
+                let minute = (close_time as u32 / 60) * 60;
                 obj_ledgers.push((seq, minute));
                 ledger_offer_lookups.push((minute, offer_lookups));
                 ledger_unregistered.extend(
@@ -406,6 +412,7 @@ where
             return Ok(RunStats {
                 start_cursor: start,
                 end_cursor: start,
+                newest_close_time: None,
                 ledgers_persisted: 0,
                 ledgers_held_back: 0,
                 forced_partial_flush: false,
@@ -566,6 +573,7 @@ where
             return Ok(RunStats {
                 start_cursor: start,
                 end_cursor: start,
+                newest_close_time,
                 ledgers_persisted: 0,
                 ledgers_held_back: ledger_minutes.len() as u64,
                 // Holding back is the DESIGNED path, not the escape hatch.
@@ -706,6 +714,7 @@ where
         Ok(RunStats {
             start_cursor: start,
             end_cursor: current,
+            newest_close_time,
             ledgers_persisted: persisted,
             ledgers_held_back: held_back as u64,
             forced_partial_flush: forced,
