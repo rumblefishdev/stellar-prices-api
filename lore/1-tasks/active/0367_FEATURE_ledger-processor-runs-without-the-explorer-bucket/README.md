@@ -156,14 +156,15 @@ Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. With the schedule of
 - [x] **1a.** Over a range the Lambda has written, the service's rows in a
       scratch database equal production's, by count and hash per table.
 - [x] **1a.** Killed mid-run, the service resumes from the cursor without a gap.
-- [ ] **1b.** The image reaches GHCR only through `deploy-production.yml`,
+- [x] **1b.** The image reaches GHCR only through `deploy-production.yml`,
       with its approval; the package is public (changed from private on
-      2026-12-21). Built; the first release's run is the proof.
-- [ ] **1c.** The box's keys can do `PutMetricData` on `Prices/Ingest` and
-      nothing else. Built, and its policy simulated; the key made in 1d is
-      the proof.
+      2026-12-21). Proven by `prod-2026-12-22-2`: pulled with no login.
+- [x] **1c.** The box's keys can do `PutMetricData` on `Prices/Ingest` and
+      nothing else. The policy is simulated, and the key was used from the box
+      on 2026-12-22.
 - [ ] **1d.** The container runs by digest, with a memory limit counted in
-      the box's budget, and reaches the store on its Docker network.
+      the box's budget, and reaches the store on its Docker network. Installed
+      on 2026-12-22, off (`notes/S-installed-on-the-box.md`); it runs from 1e on.
 - [ ] **1e.** Every alarm that read Lambda or SQS metrics has a replacement
       or a recorded reason to go; none fires or goes dark unnoticed.
 - [ ] **1e.** The rollback was run once: the schedule starts the Lambda, and
@@ -172,7 +173,8 @@ Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. With the schedule of
       deployed before the explorer's 0696 removes its topic or the bucket.
 - [ ] ADR 0007 § Amendment (2026-12-15) updated: the bucket is no longer
       needed.
-- [ ] The deploy path of the service is in our deploy docs.
+- [x] The deploy path of the service is in our deploy docs
+      (`infra/README.md` § Releasing to production).
 - [x] The explorer's 0696 says it waits for our 1f.
 
 ## Step 2 and Step 3a, as built (2026-12-18)
