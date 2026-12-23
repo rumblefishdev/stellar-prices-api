@@ -170,8 +170,8 @@ Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. With the schedule of
 - [x] **3a.** No template reads `ch-domain` or the passphrase from
       `/platform/{env}/*` (checked on `infra/cdk.out`).
 - [x] **1a.** A store that answers 403, 5xx or not at all fails the run; after
-      two minutes of that the lake is read. A success or a 404 resets the
-      clock (tests).
+      two minutes of that the lake is read. Only a run the store served whole
+      resets the clock (tests; decision 7 of 1a).
 - [x] **1a.** Over a range the Lambda has written, the service's rows in a
       scratch database equal production's, by count and hash per table.
 - [x] **1a.** Killed mid-run, the service resumes from the cursor without a gap.
