@@ -12,6 +12,10 @@ history:
     status: mature
     who: stkrolikiewicz
     note: 'Installed and checked on ch-prod-01. It starts in 1e.'
+  - date: 2026-12-23
+    status: mature
+    who: stkrolikiewicz
+    note: "versitygw's answers for a missing bucket and a missing file, checked on the box."
 ---
 
 # Step 1d: installed on the box, off
@@ -42,6 +46,19 @@ history:
   in CloudWatch as `BoxKeyCheck`, a name nothing reads. The same call to
   `Prices/Oracle` got `AccessDenied`.
 - Every variable `serve` requires is set in the container.
+- **A missing bucket (2026-12-23).** versitygw answers as `S3Fetcher` expects.
+  Asked with curl from the host, signed with the store's keys, reads only:
+
+  | Request | Answer | What `serve` does with it (from the code) |
+  | --- | --- | --- |
+  | HEAD, its bucket | 200 | starts |
+  | HEAD, a bucket that does not exist | 404 | stops at the start |
+  | GET, a file in a bucket that does not exist | 404 `NoSuchBucket` | a miss, the lake is read |
+  | GET, a file that does not exist | 404 `NoSuchKey` | a miss, the lake is read |
+  | HEAD, its bucket, signed for `us-east-1` | 400 | warns at the start and goes on |
+
+  So a wrong `BUCKET_NAME` stops the service, but a wrong `LEDGER_S3_REGION`
+  does not. Both sides are set to `eu-central-1` today.
 
 ## Not checked
 
