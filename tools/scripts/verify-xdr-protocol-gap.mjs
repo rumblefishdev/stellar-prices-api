@@ -356,10 +356,11 @@ if (behind || pinned < network.supported) {
       `  ${summary} | newest on crates.io ${crate.stable} | bump to ${forMainnet}`,
       '',
       'This is the proto27 condition: the decode wall is live or one ledger',
-      'away, and a stalled ledger-processor drains its queue and logs nothing.',
+      'away.',
       '',
       'Bump the pin, then DEPLOY it — 0091 merged the proto27 fix and prod',
-      'stayed frozen until 0094 actually shipped the binary. Runbook:',
+      'stayed frozen until 0094 actually shipped the binary. A release alone',
+      'does not update the processor on the box. Runbook:',
       'docs/runbooks/deploy-ledger-processor.md',
     );
 

@@ -118,8 +118,8 @@ const failures = [];
 // -- 1. every §9 topic reaches a real metric --------------------------------
 const required = [
   // Ingestion lag + the ledger-processor's own write path.
-  ['AWS/SQS ingest queue age', '"ApproximateAgeOfOldestMessage"'],
-  ['ingest DLQ depth', '"ApproximateNumberOfMessagesVisible"'],
+  ['ingestion lag', 'IngestionLagSeconds'],
+  ['ledger files from the public lake', 'LakeFallbackReads'],
   ['ClickHouse write latency', 'ClickHouseWriteLatencyMs'],
   ['ingest namespace', 'Prices/Ingest'],
   // API latency, error rate, cache hit ratio (the M2 acceptance criteria).
@@ -147,7 +147,7 @@ const required = [
   ['oracle timestamps rejected', 'OracleTimestampRejected'],
   // A quiet hour must draw zeros, not gaps, where absence means zero.
   ['5xx filled to zero', 'FILL(e5xx, 0)'],
-  ['DLQ depth filled to zero', 'FILL(dlq, 0)'],
+  ['lake reads filled to zero', 'FILL(lake, 0)'],
   // Trend rows only work with the override set.
   ['period override', '"periodOverride":"inherit"'],
 ];
@@ -276,7 +276,6 @@ if (opsAlarms) {
       : [];
   };
   for (const [key, titleFragment] of [
-    ['ledgerProcessorLagSeconds', 'Ingest queue'],
     ['chDiskFreePercent', 'ClickHouse host'],
   ]) {
     const values = annotationValuesOf(titleFragment);

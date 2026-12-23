@@ -37,9 +37,7 @@ export interface BaselineLambdaContext {
  *    deploy role (CicdStack) is the only principal that writes.
  *
  * Downstream Lambdas extend these via `role.addToPolicy(...)` for
- * stack-specific needs (e.g. the ledger processor adds S3 read on
- * BE's ledger-data bucket — same-account, so a standard IAM policy
- * grant is sufficient with no bucket policy from BE).
+ * stack-specific needs.
  */
 export function baselineLambdaPolicyStatements(
   ctx: BaselineLambdaContext,

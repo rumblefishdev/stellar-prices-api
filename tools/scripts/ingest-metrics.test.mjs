@@ -16,7 +16,6 @@ import { Template } from 'aws-cdk-lib/assertions';
 import {
   INGEST_METRICS_NAMESPACE,
   createBoxMetricsUser,
-  publishIngestMetrics,
 } from '../../infra/src/lib/ingest-metrics.ts';
 
 function resources() {
@@ -45,12 +44,6 @@ test('the user holds one inline statement and no key, login or managed policy', 
       },
     },
   ]);
-});
-
-test("the Lambda's grant names no address: it has no fixed one", () => {
-  assert.deepEqual(publishIngestMetrics().toStatementJson().Condition, {
-    StringEquals: { 'cloudwatch:namespace': 'Prices/Ingest' },
-  });
 });
 
 test('the namespace is the one the processor publishes to', () => {
