@@ -16,6 +16,10 @@ history:
     status: mature
     who: stkrolikiewicz
     note: 'Built as proposed: infra/src/lib/ingestion-alarms.ts. Replayed on 14.8 days.'
+  - date: 2026-12-23
+    status: mature
+    who: stkrolikiewicz
+    note: 'Both fired in the cutover. lake-fallback counts old datapoints too.'
 ---
 
 # Alarms for the processor on the box
@@ -134,3 +138,22 @@ only came late is 1.
   one such gap, the 15 minutes of 12-11: one alarm, for a real stall.
 - **`LakeFallbackReads`**: no datapoint in 6 days, so no false alarm, and no test of
   the threshold either.
+
+## In the cutover (2026-12-23, UTC)
+
+- **`ingestion-stall`** fired at 10:16:07, 8 minutes after the last ledger, and
+  cleared at 10:18:07. It stayed OK through the rollback.
+- **`lake-fallback`** fired three times:
+
+  | Alarm | OK | Reads in the three periods it counted |
+  | --- | --- | --- |
+  | 10:27:06 | 10:43:06 | 142, 363, 45 |
+  | 10:46:06 | 10:48:06 | 110, 20, 97, with two empty periods between the first two |
+  | 10:51:06 | 11:06:06 | 20, 97, 40 |
+
+- **Three periods are not always 15 minutes of reads.** 7 minutes over three
+  periods were enough for the first. For the second, CloudWatch skipped the periods
+  without data and counted one from before them, so it fired 5 minutes into the
+  rollback. It clears about 20 minutes after the last read.
+- No change proposed: each time the lake was being read.
+- The old five stayed OK.

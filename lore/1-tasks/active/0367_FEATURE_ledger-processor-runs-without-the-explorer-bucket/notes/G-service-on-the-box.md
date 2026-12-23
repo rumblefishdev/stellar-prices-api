@@ -130,4 +130,6 @@ itself replace the five that read Lambda and SQS.
 Right after 1e, with no week of waiting (decided 2026-12-21), with Step 3b:
 the function, the `prices-ingest` queue and its subscription, the temporary
 schedule, and the old alarms (`G-alarms-on-the-box.md`). The explorer's 0696
-waits for this.
+waits for this. `README.md`, `docs/prices-api-general-overview.md` and the
+ledger-processor runbook describe the Lambda as the live processor; they change
+here too.

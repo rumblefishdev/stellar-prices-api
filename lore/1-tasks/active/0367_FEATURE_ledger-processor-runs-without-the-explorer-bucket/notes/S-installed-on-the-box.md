@@ -16,9 +16,17 @@ history:
     status: mature
     who: stkrolikiewicz
     note: "versitygw's answers for a missing bucket and a missing file, checked on the box."
+  - date: 2026-12-23
+    status: mature
+    who: stkrolikiewicz
+    note: 'Started in 1e, on the image of prod-2026-12-22-3.'
 ---
 
 # Step 1d: installed on the box, off
+
+**It runs since 2026-12-23** (`README.md` § Step 1e), on the image of
+`prod-2026-12-22-3` (`sha256:d8e00300…`), which replaced the one below. The rest is
+the state before that.
 
 ## What is there (2026-12-22)
 
