@@ -757,8 +757,10 @@ SETTINGS index_granularity = 8192;
 -- deliberate operator rewind therefore needs an explicit DELETE/TRUNCATE, not
 -- just a lower INSERT (intentional — accidental rewind is the bug we fixed).
 -- `updated_at` is informational (last-written wall time), not the version.
--- Seeded once from INITIAL_CURSOR on an empty table (a genuine first run);
--- thereafter the stored value is authoritative.
+-- Nothing seeds it: with no row the processor stops at its start, until an
+-- operator inserts the ledger to start after (infra/README.md §8). A rewind needs
+-- that INSERT too, after the DELETE, and it repairs no enriched candle:
+-- docs/database-schema/database-schema-overview.md §3.12.
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS prices.ingest_cursor (
     id          String,

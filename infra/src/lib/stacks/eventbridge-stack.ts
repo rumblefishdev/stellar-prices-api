@@ -19,7 +19,7 @@ import {
 
 /**
  * Cargo-lambda build output for the `asset-discovery` binary (task 0054).
- * Pre-built like the ledger processor (no `cargo-lambda-cdk` dependency yet):
+ * Pre-built like the api-handler (no `cargo-lambda-cdk` dependency yet):
  *
  *     cargo lambda build -p asset-discovery --release --arm64
  *
@@ -282,8 +282,8 @@ export class EventBridgeStack extends cdk.Stack {
       `/prices/${env}/ch-domain`,
     );
 
-    // Writes prices.assets → the same `ingestion`-class mTLS identity the
-    // ledger processor uses (created out-of-band by the operator).
+    // Writes prices.assets → the `ingestion`-class mTLS identity (created
+    // out-of-band by the operator).
     const discoveryMtlsSecretName = mtlsSecretName(env, 'ingestion');
 
     const secretsExtensionLayer = lambda.LayerVersion.fromLayerVersionArn(

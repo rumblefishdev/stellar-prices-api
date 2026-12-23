@@ -2,11 +2,10 @@
 //!
 //! The real sink ([`ClickHouseSink`]) wraps the shared
 //! [`prices_ingest_core::OhlcvWriter`], so it writes the exact same
-//! `prices.price_ohlcv_1m` rows as the SDEX backfill. It is transport-agnostic:
-//! [`ClickHouseSink::plaintext`] talks to a local Docker ClickHouse, and
-//! (with the `aws-mtls` feature) [`ClickHouseSink::from_lambda_env`] talks to the
-//! shared Hetzner cluster over mTLS via the task-0052 client. Tests use the
-//! in-memory [`CountingSink`].
+//! `prices.price_ohlcv_1m` rows as the SDEX backfill.
+//! [`ClickHouseSink::plaintext_as`] talks to ClickHouse on the box's own network,
+//! [`ClickHouseSink::plaintext`] to a local Docker one. Tests use the in-memory
+//! [`CountingSink`].
 
 use std::collections::HashSet;
 use std::future::Future;
@@ -46,7 +45,7 @@ pub fn arm_sac_candidates(
         Err(e) => {
             tracing::warn!(
                 error = %e,
-                "is_sac contract set unreadable: no SAC candidates until the next cold start, \
+                "is_sac contract set unreadable: no SAC candidates until it is read again, \
                  an unproven SAC mints a Contract identity (task 0242)"
             );
             (registry, false)
@@ -141,27 +140,13 @@ impl ClickHouseSink {
         }
     }
 
-    /// Remote Hetzner ClickHouse over mTLS, built from the Lambda's
-    /// `MTLS_SECRET_NAME` / `CH_DOMAIN` env vars via the task-0052 client.
-    #[cfg(feature = "aws-mtls")]
-    pub async fn from_lambda_env() -> Result<Self, SinkError> {
-        let client =
-            prices_clickhouse::mtls::client_from_lambda_env(prices_clickhouse::PROD_DATABASE)
-                .await
-                .map_err(|e| SinkError::Write(format!("mtls client init: {e}")))?;
-        Ok(Self {
-            writer: OhlcvWriter::new(client),
-        })
-    }
-
-    /// Probe connectivity (`SELECT 1`). Call once at cold start so an
-    /// unreachable cluster surfaces as a Lambda Init error, not per-event.
+    /// Probe connectivity (`SELECT 1`), once, before the first run.
     pub async fn preflight(&self) -> Result<(), SinkError> {
         self.writer.preflight().await.map_err(redact)
     }
 
     /// The underlying ClickHouse client, so a [`crate::cursor::ClickHouseCursor`]
-    /// can share this sink's connection (mTLS or plaintext) instead of opening a
+    /// can share this sink's connection instead of opening a
     /// second one. Clients are cheap to clone — the hyper pool is shared.
     pub fn client(&self) -> &clickhouse::Client {
         self.writer.client()

@@ -2,10 +2,9 @@
 //!
 //! Replaces [`super::StubFileCursor`] in production. The ledger-sequence
 //! checkpoint lives in a `prices.ingest_cursor` row (one per consumer `id`)
-//! instead of an ephemeral `/tmp` file, so the doorbell-cursor reconcile loop
-//! resumes across Lambda execution-environment recycles instead of rewinding to
-//! the static `INITIAL_CURSOR` seed on every cold start (the freeze bug 0064
-//! removes).
+//! instead of a file in the container, so the reconcile loop resumes after a
+//! restart where it stopped. `serve` never seeds the row: a new environment needs
+//! it written by hand.
 //!
 //! The table is created by `schema/init.sql` (applied out-of-band, like every
 //! other `prices.*` table); this cursor only reads and writes rows — it never
@@ -15,8 +14,7 @@ use clickhouse::Client;
 
 use super::{Cursor, CursorError};
 
-/// The live processor's row in `prices.ingest_cursor`. One for the Lambda and
-/// `serve` (task 0367): the cutover and its rollback continue from it.
+/// The live processor's row in `prices.ingest_cursor`.
 pub const LIVE_CURSOR_ID: &str = "ledger-processor";
 
 /// Cursor persisted to `prices.ingest_cursor`, keyed by a logical consumer `id`.
@@ -28,8 +26,8 @@ pub struct ClickHouseCursor {
 impl ClickHouseCursor {
     /// `id` is the logical consumer key (e.g. `"ledger-processor"`); its row in
     /// `prices.ingest_cursor` is independent of any other consumer's. The
-    /// `client` is any configured `clickhouse::Client` — the mTLS remote client
-    /// in the Lambda, or a plaintext local client in tests.
+    /// `client` is any configured `clickhouse::Client` — the sink's own in
+    /// `serve`, a local one in tests.
     pub fn new(client: Client, id: impl Into<String>) -> Self {
         Self {
             client,
@@ -42,12 +40,10 @@ impl Cursor for ClickHouseCursor {
     async fn read(&self) -> Result<u64, CursorError> {
         // FINAL collapses the ReplacingMergeTree(ledger) rows to the highest
         // ledger for this id (the latest checkpoint) even before a background
-        // merge. Two distinct outcomes, kept distinct on purpose:
-        //   - query error (transient CH failure, or a MISSING table) → `Read`,
-        //     which the caller must NOT treat as "seed me" — seeding on a
-        //     transient read would clobber a healthy cursor with the floor.
-        //   - query ok but 0 rows (`None`) → `Empty`, the genuine first-run
-        //     signal the caller seeds on.
+        // merge. Two distinct outcomes, so the log says which one it is:
+        //   - query error (transient CH failure, or a MISSING table) → `Read`;
+        //   - query ok but 0 rows (`None`) → `Empty`: no operator has written the
+        //     first row yet.
         let stored = self
             .client
             .query("SELECT ledger FROM prices.ingest_cursor FINAL WHERE id = ?")

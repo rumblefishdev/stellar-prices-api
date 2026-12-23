@@ -24,12 +24,10 @@ import {
   livenessAlarmName,
   type ScheduledWorker,
 } from '../lambda-baseline.js';
-import { createIngestionAlarms } from '../ingestion-alarms.js';
 import {
-  ingestDlqName,
-  ingestQueueName,
-  ledgerProcessorFunctionName,
-} from './compute-stack.js';
+  INGESTION_STALL_SECONDS,
+  createIngestionAlarms,
+} from '../ingestion-alarms.js';
 import { restApiName } from './api-gateway-stack.js';
 import { createUnregisteredPoolAlarm } from '../unregistered-pool-alarm.js';
 
@@ -269,10 +267,9 @@ function addWorkerHealthAlarms(
  * - SDEX push-freshness (Prices/Backfill `PushAgeSeconds`, §5.6 / AC #5)
  * - mTLS NotAfter (Prices/Mtls `MinDaysToNotAfter`, §7 / §11.4)
  * - enrichment-stall (Prices/Enrichment progress signal, task 0026)
- * - live ledger-processor lag / errors / DLQ (AWS-native metrics, finding B):
- *   the core ingestion Lambda's `lag_seconds > 60s` intent (ADR 0007 /
- *   task 0038) is realised via the ingest queue's oldest-message age, since
- *   the processor emits no custom lag metric.
+ * - ingestion-stall and lake-fallback (Prices/Ingest, task 0367): what the
+ *   ledger processor on ch-prod-01 sends about itself
+ *   (`../ingestion-alarms.ts`)
  *
  * Still deferred to the dashboard-widget half of 0056: API Gateway 5xx rate
  * and ClickHouse write latency.
@@ -329,10 +326,6 @@ export class ObservabilityStack extends cdk.Stack {
   public readonly currentPricesFreshnessAlarm: cloudwatch.Alarm;
   /** ClickHouse host free-space alarm (task 0204, gap 1). */
   public readonly chDiskFreeAlarm: cloudwatch.Alarm;
-  /** Live ledger-processor ingestion-lag alarm (task 0056 finding B). */
-  public readonly ledgerProcessorLagAlarm: cloudwatch.Alarm;
-  /** Live ledger-processor invocation-error alarm (task 0056 finding B). */
-  public readonly ledgerProcessorErrorAlarm: cloudwatch.Alarm;
   /**
    * api-handler invocation-error alarm (task 0249). One router serves every
    * route group (ADR 0008), so this is `/v1`'s error metric.
@@ -372,17 +365,6 @@ export class ObservabilityStack extends cdk.Stack {
    * `pool_registry` nor the committed allow-list (layer 3).
    */
   public readonly coverageSweepUnclassifiedAlarm: cloudwatch.Alarm;
-  /** Live ledger-processor DLQ-depth alarm (task 0056 finding B). Rung 1. */
-  public readonly ledgerProcessorDlqAlarm: cloudwatch.Alarm;
-  /**
-   * Escalation rungs above {@link ledgerProcessorDlqAlarm}, keyed by depth as a
-   * string (task 0204, gap 2). Each depth is a separate alarm so a growing DLQ
-   * keeps producing Slack messages instead of latching silently at `>= 1`.
-   */
-  public readonly ledgerProcessorDlqEscalationAlarms: Record<
-    string,
-    cloudwatch.Alarm
-  >;
   /**
    * USDT-quoted candles valued as if the $1 peg still held (task 0204, gap 4),
    * keyed by the count that rung fires at. Correctness, not liveness — every
@@ -1067,7 +1049,7 @@ export class ObservabilityStack extends cdk.Stack {
             `RollupFreshness${idSuffix}Alarm`,
             {
               alarmName: `prices-${config.envName}-rollup-freshness-${table.replace('price_ohlcv_', '')}`,
-              alarmDescription: `${table} has not received a new bucket within its staleness bound (${threshold}s): the rollup chain feeding it is stalled, or upstream ingestion has halted. A rollup MV that reads stale input still reports success, so this measures the data, not the MV (task 0136/0137). Threshold is operator-tunable via config.opsAlarms.rollupLagSeconds.${table}. Check the finer tiers first — the finest stale tier is the fault, the coarser ones inherit it.${table === 'price_ohlcv_1m' ? ` On 1m this is also the ingest-halt alarm (task 0346): if prices-${config.envName}-ledger-processor shows zero invocations, no doorbells are arriving; check the SNS subscription on prices-ingest, BE ledger publication and the ingest queue.` : ''}`,
+              alarmDescription: `${table} has not received a new bucket within its staleness bound (${threshold}s): the rollup chain feeding it is stalled, or upstream ingestion has halted. A rollup MV that reads stale input still reports success, so this measures the data, not the MV (task 0136/0137). Threshold is operator-tunable via config.opsAlarms.rollupLagSeconds.${table}. Check the finer tiers first — the finest stale tier is the fault, the coarser ones inherit it.${table === 'price_ohlcv_1m' ? ` On 1m this also fires when ingestion stops, or runs and writes no candles (task 0346): see prices-${config.envName}-ingestion-stall, and docker logs prices-ledger-processor-1 on ch-prod-01.` : ''}`,
               metric: new cloudwatch.Metric({
                 namespace: 'Prices/Rollup',
                 metricName: 'RollupLagSeconds',
@@ -1219,101 +1201,15 @@ export class ObservabilityStack extends cdk.Stack {
     this.mtlsNotAfterAlarm.addAlarmAction(snsAction);
     this.mtlsNotAfterAlarm.addOkAction(snsAction);
 
-    // -----------------------------------------------------------------
-    // Live ledger-processor health (task 0056 finding B). The core ingestion
-    // Lambda shipped unmonitored: `prices.ledger_processor.lag_seconds` existed
-    // only as a comment and no alarm watched it. These three alarms cover it
-    // from AWS-native metrics, so no custom-metric emission / processor redeploy
-    // is required. Metric dimensions are built from ComputeStack's own name
-    // helpers (the function, the ingest queue, and its DLQ) — a shared single
-    // source of truth, so a rename there flows here automatically instead of
-    // silently leaving the alarm on a non-existent metric. Imported by name (not
-    // as CDK objects), so ObservabilityStack stays independently deployable with
-    // no cross-stack CFN reference, exactly like the ops-topic pattern above.
-    const ledgerProcessorFnName = ledgerProcessorFunctionName(config.envName);
-    const ingestQueue = ingestQueueName(config.envName);
-    const ingestDlq = ingestDlqName(config.envName);
-
-    // Ingestion lag: the ledger-processor emits no lag metric, so we watch the
-    // ingest queue's oldest-message age — the honest "processor is falling
-    // behind" signal. Ledgers close ~every 5–6 s and a healthy processor drains
-    // the doorbell in seconds; an oldest-message age sustained above the
-    // threshold (default 120 s) means live ingestion is lagging.
-    //
-    // Sustained over 5×1-min datapoints (not 3) so a routine deploy / cold start
-    // / brief mTLS reconnect — during which the oldest enqueued doorbell ages a
-    // few minutes while the processor is briefly paused, then drains — does not
-    // false-page. A real stall keeps the age climbing well past 5 min. Note the
-    // Maximum statistic means a single old message pins the datapoint, so the
-    // sustain (not the per-datapoint value) is what suppresses catch-up flap.
-    this.ledgerProcessorLagAlarm = new cloudwatch.Alarm(
-      this,
-      'LedgerProcessorLagAlarm',
-      {
-        alarmName: `prices-${config.envName}-ledger-processor-lag`,
-        alarmDescription:
-          'The prices-ingest SQS doorbell is backing up (ApproximateAgeOfOldestMessage over the threshold, sustained 5 min): the live ledger-processor is not keeping up with ledger production or has stalled. Threshold is operator-tunable via config.opsAlarms.ledgerProcessorLagSeconds. Check the ledger-processor logs, the mTLS ClickHouse write path, and the DLQ.',
-        metric: new cloudwatch.Metric({
-          namespace: 'AWS/SQS',
-          metricName: 'ApproximateAgeOfOldestMessage',
-          dimensionsMap: { QueueName: ingestQueue },
-          statistic: 'Maximum',
-          period: cdk.Duration.minutes(1),
-        }),
-        threshold: config.opsAlarms.ledgerProcessorLagSeconds,
-        evaluationPeriods: 5,
-        datapointsToAlarm: 5,
-        comparisonOperator:
-          cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
-        // SQS reports 0 (not missing) on an empty-but-active queue → 0 <
-        // threshold → OK. Should the metric go truly absent, missing = caught up
-        // (a real halt is caught by rollup-freshness-1m, task 0346), so it must
-        // not breach.
-        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-      },
-    );
-    this.ledgerProcessorLagAlarm.addAlarmAction(snsAction);
-    this.ledgerProcessorLagAlarm.addOkAction(snsAction);
-
-    // Hard errors: the ledger-processor Lambda throwing (a crash, not a graceful
-    // per-item batch failure). Any invocation error over 5 min pages.
-    this.ledgerProcessorErrorAlarm = new cloudwatch.Alarm(
-      this,
-      'LedgerProcessorErrorAlarm',
-      {
-        alarmName: `prices-${config.envName}-ledger-processor-errors`,
-        // Hand-rolled outside createWorkerLambda, so the liveness sentence that
-        // helper appends to every worker's -errors alarm is repeated here by hand
-        // (task 0223) — the third of three builders, easy to miss.
-        alarmDescription: `The live ledger-processor Lambda is throwing invocation errors (AWS/Lambda Errors ≥ 1 over 5 min). Distinct from a poison-pill doorbell (see the DLQ alarm): this is the handler crashing. Check the ledger-processor logs. OK here means no failing invocation was observed in the last period; a function that is not invoked at all publishes nothing and ALSO reads OK. Liveness is prices-${config.envName}-rollup-freshness-1m: a processor that is not invoked writes no candles (tasks 0223, 0346).`,
-        metric: new cloudwatch.Metric({
-          namespace: 'AWS/Lambda',
-          metricName: 'Errors',
-          dimensionsMap: { FunctionName: ledgerProcessorFnName },
-          statistic: 'Sum',
-          period: cdk.Duration.minutes(5),
-        }),
-        threshold: 1,
-        evaluationPeriods: 1,
-        datapointsToAlarm: 1,
-        comparisonOperator:
-          cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-      },
-    );
-    this.ledgerProcessorErrorAlarm.addAlarmAction(snsAction);
-    this.ledgerProcessorErrorAlarm.addOkAction(snsAction);
-
-    // Task 0367, 1e: these two replace the lag, errors and DLQ alarms here, which
-    // go with the Lambda (1f).
+    // The ledger processor on ch-prod-01, from the metrics it sends about itself
+    // (task 0367). They replaced the lag, errors and DLQ alarms of its Lambda.
     createIngestionAlarms(this, config.envName, snsAction);
 
     // Task 0249 — the api-handler had no `Errors` alarm at all. On
     // 2026-09-02 an init panic (main.rs) failed 7 invocations in one 5-min
     // window and paged nobody; this alarm would have fired on it. It is
-    // hand-rolled like ledgerProcessorErrorAlarm above, so the liveness
-    // sentence is written by hand (task 0223) rather than appended by a
-    // shared builder.
+    // hand-rolled outside createWorkerLambda, so the liveness sentence is
+    // written by hand (task 0223) rather than appended by a shared builder.
     //
     // compute-stack.ts:755 hard-codes the same function name; there is no
     // exported helper, and importing ComputeStack's function reference would
@@ -1553,8 +1449,7 @@ export class ObservabilityStack extends cdk.Stack {
     // Task 0282 — the forced-progress escape hatch fired. The reconcile loop
     // may only write a minute once it has walked PAST the end of it; if the
     // whole iteration budget is spent inside ONE minute it can never do so, and
-    // holding back forever would stop ingestion dead with every external signal
-    // reading healthy (doorbell consumed, queue drained, no error, no DLQ). So
+    // holding back forever would stop ingestion dead with no error anywhere. So
     // it flushes the partial minute instead and keeps moving — deliberately
     // trading a possibly-undercounted candle for a live pipeline.
     //
@@ -1565,7 +1460,7 @@ export class ObservabilityStack extends cdk.Stack {
     // `>= 1` is the whole alarm and a healthy run puts nothing on the wire.
     //
     // Expected to never fire: measured 2026-09-15 over 7 days / 10,560 minutes,
-    // pubnet peaked at 12 ledgers/min against `maxIterations: 32`. That is
+    // pubnet peaked at 12 ledgers/min against `MAX_ITERATIONS` = 32. That is
     // precisely why it needs an alarm rather than a log — nobody will be reading
     // the logs on the day the block rate changes.
     this.ledgerProcessorForcedPartialFlushAlarm = new cloudwatch.Alarm(
@@ -1574,7 +1469,7 @@ export class ObservabilityStack extends cdk.Stack {
       {
         alarmName: `prices-${config.envName}-ledger-processor-forced-partial-flush`,
         alarmDescription:
-          "The ledger-processor spent its whole MAX_ITERATIONS budget inside ONE minute and flushed a PARTIAL minute to keep the cursor moving (task 0282 forced_progress). That minute's candles are undercounted — the exact loss 0282 fixes — and nothing else can see it: the doorbell is consumed, the queue drains, no error is raised. Means ledgers-per-minute has reached maxIterations (32); raise config.ledgerProcessor.maxIterations above the chain's block rate and redeploy the ComputeStack. Measured 2026-09-15: pubnet peaks at 12 ledgers/min, so this should never fire.",
+          "The ledger-processor spent its whole MAX_ITERATIONS budget inside ONE minute and flushed a PARTIAL minute to keep the cursor moving (task 0282 forced_progress). That minute's candles are undercounted — the exact loss 0282 fixes — and nothing else can see it: no error is raised. Means ledgers-per-minute has reached MAX_ITERATIONS (32); raise it in packages/prices-ledger-processor/src/serve.rs above the chain's block rate and ship a new box image (infra/README.md, Releasing to production). Measured 2026-09-15: pubnet peaks at 12 ledgers/min, so this should never fire.",
         metric: new cloudwatch.Metric({
           namespace: 'Prices/Ingest',
           metricName: 'ForcedPartialFlushes',
@@ -1649,9 +1544,9 @@ export class ObservabilityStack extends cdk.Stack {
       this.ledgerProcessorSacUnprovenAlarm.addAlarmAction(snsAction);
       this.ledgerProcessorSacUnprovenAlarm.addOkAction(snsAction);
 
-      // Task 0242 — the cold start could not read BE's `is_sac` set and the
-      // processor runs on without it rather than failing Init (review of 0242).
-      // Each run of such a container publishes one `SacCandidatesUnavailable`;
+      // Task 0242 — the start could not read BE's `is_sac` set and the
+      // processor runs on without it rather than stopping (review of 0242).
+      // Each run without it publishes one `SacCandidatesUnavailable`;
       // nothing is published while the set is loaded.
       this.ledgerProcessorSacCandidatesAlarm = new cloudwatch.Alarm(
         this,
@@ -1659,7 +1554,7 @@ export class ObservabilityStack extends cdk.Stack {
         {
           alarmName: `prices-${config.envName}-ledger-processor-sac-candidates-unavailable`,
           alarmDescription:
-            'The ledger-processor cold-started without BE\'s is_sac contract set (default.soroban_contracts unreadable as prices_writer: grant, rename or a BE migration). Ingest continues, but until a cold start reads the set again an unproven SAC is minted as a Contract identity instead of being skipped (task 0242). The WARN "is_sac contract set unreadable" carries the error. Fix the read, then force a cold start; SacContractIdentities shows any identity minted meanwhile. Runbook: docs/runbooks/0242-sac-identity-heal.md.',
+            'The ledger-processor started without BE\'s is_sac contract set (default.soroban_contracts unreadable as prices_writer: grant, rename or a BE migration). Ingest continues, but until the set is read again an unproven SAC is minted as a Contract identity instead of being skipped (task 0242). The WARN "is_sac contract set unreadable" carries the error. Fix the read, then restart the container prices-ledger-processor-1 on ch-prod-01 (it also reads the set again every 2 h); SacContractIdentities shows any identity minted meanwhile. Runbook: docs/runbooks/0242-sac-identity-heal.md.',
           metric: new cloudwatch.Metric({
             namespace: 'Prices/Ingest',
             metricName: 'SacCandidatesUnavailable',
@@ -1690,7 +1585,7 @@ export class ObservabilityStack extends cdk.Stack {
       {
         alarmName: `prices-${config.envName}-ledger-processor-trades-missing-decimals`,
         alarmDescription:
-          'The ledger-processor dropped AMM trades because a Soroban token\'s decimals() did not resolve over RPC (task 0329). Those trades produce no candle. Either the RPC (SOROBAN_RPC_URL, default mainnet.sorobanrpc.com) was failing, in which case the token is asked again after 10 minutes, or the token has no usable decimals(), in which case it is not asked again until a cold start. The WARN "dropped AMM trades whose token decimals did not resolve" lists the contracts. Fix: once decimals() answers, reprice the dropped minutes with events-backfill. If it never will, insert the row into prices.asset_decimals by hand AND force a cold start (any configuration update of the ledger-processor function, e.g. aws lambda update-function-configuration --description): a warm processor reads that table only at cold start and keeps dropping the token until then. Reprice after the cold start.',
+          'The ledger-processor dropped AMM trades because a Soroban token\'s decimals() did not resolve over RPC (task 0329). Those trades produce no candle. Either the RPC (SOROBAN_RPC_URL, default mainnet.sorobanrpc.com) was failing, in which case the token is asked again after 10 minutes, or the token has no usable decimals(), in which case it is not asked again until the registries are loaded again. The WARN "dropped AMM trades whose token decimals did not resolve" lists the contracts. Fix: once decimals() answers, reprice the dropped minutes with events-backfill. If it never will, insert the row into prices.asset_decimals by hand: the processor reads that table at its start and every 2 h, and keeps dropping the token until then. To have it sooner, restart the container prices-ledger-processor-1 on ch-prod-01. Reprice after that.',
         metric: new cloudwatch.Metric({
           namespace: 'Prices/Ingest',
           metricName: 'TradesMissingDecimals',
@@ -1757,87 +1652,6 @@ export class ObservabilityStack extends cdk.Stack {
       value: this.coverageSweepUnclassifiedAlarm.alarmName,
       description: `Coverage sweep unclassified-swap-emitter alarm for ${config.envName}`,
     });
-
-    // Poison-pill / permanent-failure doorbells: under reportBatchItemFailures a
-    // handler that keeps failing one item re-drives it (no Lambda Error) until
-    // maxReceiveCount, then it lands in the DLQ — a dropped ledger = a data gap.
-    // Any message in the DLQ pages; this is the failure the Errors alarm cannot
-    // see. treatMissingData BREACHING would false-fire while SQS reports no
-    // datapoint on an empty DLQ, so keep it NOT_BREACHING and watch the count.
-    this.ledgerProcessorDlqAlarm = new cloudwatch.Alarm(
-      this,
-      'LedgerProcessorDlqAlarm',
-      {
-        alarmName: `prices-${config.envName}-ledger-processor-dlq`,
-        alarmDescription:
-          'A ledger doorbell exhausted its SQS retries and landed in the prices-ingest DLQ (ApproximateNumberOfMessagesVisible ≥ 1): a ledger the live processor could not process = a candle gap. Inspect the DLQ message, fix the cause, and redrive. This is rung 1 of an escalating ladder (task 0204) — if the DLQ keeps filling, the -dlq-N alarms fire in turn, so ONE message here means one message, not necessarily one message for long.',
-        metric: new cloudwatch.Metric({
-          namespace: 'AWS/SQS',
-          metricName: 'ApproximateNumberOfMessagesVisible',
-          dimensionsMap: { QueueName: ingestDlq },
-          statistic: 'Maximum',
-          period: cdk.Duration.minutes(5),
-        }),
-        threshold: 1,
-        evaluationPeriods: 1,
-        datapointsToAlarm: 1,
-        comparisonOperator:
-          cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-      },
-    );
-    this.ledgerProcessorDlqAlarm.addAlarmAction(snsAction);
-    this.ledgerProcessorDlqAlarm.addOkAction(snsAction);
-
-    // DLQ escalation ladder (task 0204, gap 2). On 2026-08-13 Slack carried
-    // exactly one line — `ApproximateNumberOfMessagesVisible >= 1` — while the
-    // DLQ grew to 91 overnight. Nobody reading the channel could tell 1 from 91.
-    //
-    // ⚠️ The cause is structural, not a bad threshold: CloudWatch notifies on a
-    // state TRANSITION. Once the rung-1 alarm above is latched in ALARM it says
-    // nothing further, however far the queue climbs. No threshold on a single
-    // alarm fixes that. Additional rungs do: each is its own alarm with its own
-    // transition, so a growing DLQ crosses a new one and sends a new message.
-    //
-    // ⚠️ Every rung MUST keep its OK action. A rung with no way back to OK
-    // latches permanently on first breach and is then silent for every
-    // subsequent incident — it would reproduce the very defect this closes, one
-    // level up. The cost is that a redrive to empty sends one OK per rung; that
-    // noise is deliberate and much cheaper than a silent ladder.
-    //
-    // Rung 1 stays exactly as declared above — same logical id, same alarm name
-    // — so this change is purely additive and cannot replace the alarm the team
-    // already watches.
-    this.ledgerProcessorDlqEscalationAlarms = Object.fromEntries(
-      config.opsAlarms.dlqEscalationDepths.map((depth) => {
-        const alarm = new cloudwatch.Alarm(
-          this,
-          `LedgerProcessorDlqAlarmDepth${depth}`,
-          {
-            alarmName: `prices-${config.envName}-ledger-processor-dlq-${depth}`,
-            alarmDescription: `The prices-ingest DLQ has reached ${depth} messages — ${depth} ledgers the live processor could not handle, i.e. ${depth} candle gaps. Escalation rung above prices-${config.envName}-ledger-processor-dlq (task 0204): a lone poison pill does not reach this depth, so treat it as systemic — check the ledger-processor logs, ClickHouse reachability and disk headroom (a full shared volume put 91 messages here on 2026-08-13) before redriving. Rungs are operator-tunable via config.opsAlarms.dlqEscalationDepths.`,
-            metric: new cloudwatch.Metric({
-              namespace: 'AWS/SQS',
-              metricName: 'ApproximateNumberOfMessagesVisible',
-              dimensionsMap: { QueueName: ingestDlq },
-              statistic: 'Maximum',
-              period: cdk.Duration.minutes(5),
-            }),
-            threshold: depth,
-            evaluationPeriods: 1,
-            datapointsToAlarm: 1,
-            comparisonOperator:
-              cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-            // Same reasoning as rung 1: SQS publishes no datapoint for an empty
-            // DLQ, so BREACHING would false-fire on a healthy queue.
-            treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-          },
-        );
-        alarm.addAlarmAction(snsAction);
-        alarm.addOkAction(snsAction);
-        return [String(depth), alarm];
-      }),
-    );
 
     // USD-value correctness on the USDT quote leg (task 0204, gap 4).
     //
@@ -2502,10 +2316,7 @@ export class ObservabilityStack extends cdk.Stack {
     // must already exist. Moving this block earlier silently shrinks the strip.
     //
     // Every widget is built against a metric+dimension pair verified to carry
-    // live data in this account on 2026-09-03. The one exception is
-    // `ClickHouseWriteLatencyMs`, which the ledger-processor starts publishing
-    // only once ComputeStack is deployed — hence the deploy order Compute first,
-    // then Observability.
+    // live data in this account.
     // =================================================================
     const apiName = restApiName(config.envName);
     const apiDims = { ApiName: apiName, Stage: config.envName };
@@ -2821,7 +2632,7 @@ export class ObservabilityStack extends cdk.Stack {
         markdown: [
           '## Ingestion',
           '',
-          'Live ledger ingestion: age of the oldest ledger notification waiting in the ingest queue, dead-letter queue depth, ledger-processor duration / errors, and how long each candle INSERT into ClickHouse takes (p50, p95, max). A retried write is measured as one long write.',
+          'Live ledger ingestion on ch-prod-01: age of the newest ledger the processor has read, ledger files it took from the public lake instead of its own store, and how long each candle INSERT into ClickHouse takes (p50, p95, max). A retried write is measured as one long write.',
         ].join('\n'),
         width: 24,
         height: 3,
@@ -2830,79 +2641,49 @@ export class ObservabilityStack extends cdk.Stack {
 
     this.dashboard.addWidgets(
       new cloudwatch.GraphWidget({
-        title: 'Ingest queue — oldest message age (s)',
+        title: 'Ingestion lag (s)',
         left: [
           new cloudwatch.Metric({
-            namespace: 'AWS/SQS',
-            metricName: 'ApproximateAgeOfOldestMessage',
-            dimensionsMap: { QueueName: ingestQueue },
+            namespace: 'Prices/Ingest',
+            metricName: 'IngestionLagSeconds',
+            dimensionsMap: envDims,
             statistic: 'Maximum',
-            label: 'oldest doorbell age',
+            label: 'age of the newest ledger read',
             period: cdk.Duration.minutes(1),
           }),
         ],
-        // The same number the ledger-processor-lag alarm fires on, read from
-        // the same config key, so the line and the alarm cannot drift apart.
+        // The constant the ingestion-stall alarm fires on.
         leftAnnotations: [
           {
-            value: config.opsAlarms.ledgerProcessorLagSeconds,
-            label: `alarm at ${config.opsAlarms.ledgerProcessorLagSeconds}s`,
+            value: INGESTION_STALL_SECONDS,
+            label: `alarm at ${INGESTION_STALL_SECONDS}s`,
             color: '#d13212',
           },
         ],
-        width: 6,
+        width: 8,
         height: 6,
       }),
       new cloudwatch.GraphWidget({
-        title: 'Ingest DLQ — messages visible',
-        // SQS stops publishing for a queue that has been idle for hours, so an
-        // empty DLQ would show as "No data". For a dead-letter queue no data
-        // means empty, so draw the zero.
+        title: 'Ledger files read from the public lake',
+        // Sent only when files came from the lake, so no data means none: draw
+        // the zero.
         left: [
           new cloudwatch.MathExpression({
-            expression: 'FILL(dlq, 0)',
+            expression: 'FILL(lake, 0)',
             usingMetrics: {
-              dlq: new cloudwatch.Metric({
-                namespace: 'AWS/SQS',
-                metricName: 'ApproximateNumberOfMessagesVisible',
-                dimensionsMap: { QueueName: ingestDlq },
-                statistic: 'Maximum',
-                period: cdk.Duration.minutes(1),
+              lake: new cloudwatch.Metric({
+                namespace: 'Prices/Ingest',
+                metricName: 'LakeFallbackReads',
+                dimensionsMap: envDims,
+                statistic: 'Sum',
+                period: cdk.Duration.minutes(5),
               }),
             },
-            period: cdk.Duration.minutes(1),
-            label: 'DLQ depth',
-          }),
-        ],
-        width: 6,
-        height: 6,
-      }),
-      new cloudwatch.GraphWidget({
-        // No ConcurrentExecutions since task 0347: the dashboard stays within
-        // the free tier's 50 metrics, and the queue-age widget beside it shows
-        // a processor that cannot keep up.
-        title: 'Ledger-processor — duration and errors',
-        left: [
-          new cloudwatch.Metric({
-            namespace: 'AWS/Lambda',
-            metricName: 'Duration',
-            dimensionsMap: { FunctionName: ledgerProcessorFnName },
-            statistic: 'p95',
-            label: 'duration p95 (ms)',
             period: cdk.Duration.minutes(5),
+            label: 'reads per 5 min',
           }),
         ],
-        right: [
-          new cloudwatch.Metric({
-            namespace: 'AWS/Lambda',
-            metricName: 'Errors',
-            dimensionsMap: { FunctionName: ledgerProcessorFnName },
-            statistic: 'Sum',
-            label: 'errors',
-            period: cdk.Duration.minutes(5),
-          }),
-        ],
-        width: 6,
+        width: 8,
         height: 6,
       }),
       new cloudwatch.GraphWidget({
@@ -2912,7 +2693,7 @@ export class ObservabilityStack extends cdk.Stack {
           chWriteLatency('p95'),
           chWriteLatency('Maximum'),
         ],
-        width: 6,
+        width: 8,
         height: 6,
       }),
     );

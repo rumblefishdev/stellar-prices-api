@@ -127,6 +127,8 @@ itself replace the five that read Lambda and SQS.
 
 ## 1f. Retire the Lambda path
 
+**Built on 2026-12-23, not deployed** (README § Step 1f and 3b).
+
 Right after 1e, with no week of waiting (decided 2026-12-21), with Step 3b:
 the function, the `prices-ingest` queue and its subscription, the temporary
 schedule, and the old alarms (`G-alarms-on-the-box.md`). The explorer's 0696

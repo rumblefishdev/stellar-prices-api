@@ -2,11 +2,13 @@ import * as cdk from 'aws-cdk-lib';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import type { Construct } from 'constructs';
 
-// Task 0367, step 1e: the two alarms on what the ledger processor sends about
-// itself, so they watch the Lambda and the service on the box alike. Why these
-// two, what they replace and what they were measured on:
-// lore 0367, notes/G-alarms-on-the-box.md. No local imports, so
+// Task 0367, step 1e: the two alarms on what the ledger processor on ch-prod-01
+// sends about itself. Why these two, what they replaced and what they were
+// measured on: lore 0367, notes/G-alarms-on-the-box.md. No local imports, so
 // `tools/scripts/ingestion-alarms.test.mjs` can load this file directly.
+
+/** `ingestion-stall` fires above this lag; the dashboard draws the same line. */
+export const INGESTION_STALL_SECONDS = 60;
 
 /** Creates both, with `action` on ALARM and on OK. */
 export function createIngestionAlarms(
@@ -34,9 +36,9 @@ export function createIngestionAlarms(
     new cloudwatch.Alarm(scope, 'IngestionStallAlarm', {
       alarmName: `prices-${envName}-ingestion-stall`,
       alarmDescription:
-        "Ingestion is behind or stopped: for 3 minutes the newest ledger the ledger-processor has read was over 60 s old, or it sent no IngestionLagSeconds at all (task 0367). New candles are late or missing. Either no new ledger files come (Galexie; then soroban-block-explorer's production-ingestion-stall fires too), or the processor is stopped, crashing or failing to write to ClickHouse: look for 'reconcile failed' in its log, /aws/lambda/prices-production-ledger-processor or, once it runs on ch-prod-01, docker logs prices-ledger-processor-1. Nothing is lost: when the cause is gone it goes on from its cursor. A planned pause fires it too.",
+        "Ingestion is behind or stopped: for 3 minutes the newest ledger the ledger-processor has read was over 60 s old, or it sent no IngestionLagSeconds at all (task 0367). New candles are late or missing. Either no new ledger files come (Galexie; then soroban-block-explorer's production-ingestion-stall fires too), or the processor is stopped, crashing or failing to write to ClickHouse: look for 'reconcile failed' in docker logs prices-ledger-processor-1 on ch-prod-01. Nothing is lost: when the cause is gone it goes on from its cursor. A planned pause fires it too.",
       metric: metric('IngestionLagSeconds', 'Maximum', cdk.Duration.minutes(1)),
-      threshold: 60,
+      threshold: INGESTION_STALL_SECONDS,
       evaluationPeriods: 3,
       comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
       treatMissingData: cloudwatch.TreatMissingData.BREACHING,
@@ -47,7 +49,7 @@ export function createIngestionAlarms(
     new cloudwatch.Alarm(scope, 'LakeFallbackAlarm', {
       alarmName: `prices-${envName}-lake-fallback`,
       alarmDescription:
-        "The ledger-processor gets its ledger files from SDF's public lake instead of its own store: 10 or more reads (LakeFallbackReads) in each of three 5-minute periods in a row (task 0367). Candles are still written, but the spare is in use: if the lake stops too, ingestion stops. Check the store it reads, the explorer's S3 bucket or, once it runs on ch-prod-01, versitygw there: does it answer, does it accept our keys, and does Galexie write new files to it? Expected while a restored database refills, and while the rollback's schedule runs the Lambda (docs/runbooks/deploy-ledger-processor.md).",
+        "The ledger-processor gets its ledger files from SDF's public lake instead of its own store: 10 or more reads (LakeFallbackReads) in each of three 5-minute periods in a row (task 0367). Candles are still written, but the spare is in use: if the lake stops too, ingestion stops. Check the store it reads, versitygw on ch-prod-01: does it answer, does it accept our keys, and does Galexie write new files to it? Expected while a restored database refills.",
       metric: metric('LakeFallbackReads', 'Sum', cdk.Duration.minutes(5)),
       threshold: 10,
       evaluationPeriods: 3,

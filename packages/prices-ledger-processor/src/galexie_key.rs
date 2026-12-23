@@ -9,7 +9,7 @@ const FILES_PER_PARTITION: i64 = 64_000;
 /// SDF's public data lake keeps the same keys under this prefix (task 0366).
 pub const PUBLIC_LAKE_PREFIX: &str = "v1.1/stellar/ledgers/pubnet/";
 
-/// The object a store holds `key` under: `prefix` first. Outside the `lambda`
+/// The object a store holds `key` under: `prefix` first. Outside the `aws`
 /// feature so CI tests it; a wrong lake key would read as a silent miss.
 pub fn object_key(prefix: &str, key: &str) -> String {
     format!("{prefix}{key}")

@@ -15,22 +15,6 @@ import type { Construct } from 'constructs';
 export const INGEST_METRICS_NAMESPACE = 'Prices/Ingest';
 
 /**
- * `PutMetricData` on the one namespace: the Lambda's grant, and the base of the
- * box user's. The action has no resource-level scoping, so the condition is the
- * scope.
- */
-export function publishIngestMetrics(): iam.PolicyStatement {
-  return new iam.PolicyStatement({
-    sid: 'PublishIngestMetrics',
-    actions: ['cloudwatch:PutMetricData'],
-    resources: ['*'],
-    conditions: {
-      StringEquals: { 'cloudwatch:namespace': INGEST_METRICS_NAMESPACE },
-    },
-  });
-}
-
-/**
  * The identity of the processor's service on ch-prod-01, which has no role to
  * assume. It publishes metrics and can do nothing else, and only from the box's
  * own address (`boxIp`, one IPv4): its key does not expire, so a copy of it must
@@ -47,8 +31,17 @@ export function createBoxMetricsUser(
   const user = new iam.User(scope, 'BoxMetricsUser', {
     userName: `prices-${envName}-ledger-processor-box`,
   });
-  const fromBox = publishIngestMetrics();
-  fromBox.addCondition('IpAddress', { 'aws:SourceIp': `${boxIp}/32` });
-  user.addToPolicy(fromBox);
+  user.addToPolicy(
+    // The action has no resource-level scoping, so the conditions are the scope.
+    new iam.PolicyStatement({
+      sid: 'PublishIngestMetrics',
+      actions: ['cloudwatch:PutMetricData'],
+      resources: ['*'],
+      conditions: {
+        StringEquals: { 'cloudwatch:namespace': INGEST_METRICS_NAMESPACE },
+        IpAddress: { 'aws:SourceIp': `${boxIp}/32` },
+      },
+    }),
+  );
   return user;
 }

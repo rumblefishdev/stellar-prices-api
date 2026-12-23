@@ -1,14 +1,12 @@
 //! S3-backed [`ObjectFetcher`] — the production fetch path.
 //!
-//! Reads Galexie `*.xdr.zst` objects from BE's `stellar-ledger-data` bucket by
-//! their derived key. A `NoSuchKey` or `NoSuchBucket` is mapped to `Ok(None)`
+//! Reads Galexie `*.xdr.zst` objects by their derived key, from the box store
+//! ([`S3Fetcher::store`], versitygw, task 0367). A `NoSuchKey` or `NoSuchBucket` is mapped to `Ok(None)`
 //! (a gap → the reconcile loop stops cleanly, or `FallbackFetcher` asks the
-//! lake), every other S3 error to `Err`. Bucket name arrives via env var (CDK
-//! injects it from `/platform/{env}/…` SSM at deploy).
+//! lake), every other S3 error to `Err`.
 //!
 //! [`S3Fetcher::public_lake`] reads the same keys from SDF's public data lake
-//! (task 0366), the fallback behind BE's bucket. [`S3Fetcher::store`] reads them
-//! from an S3-compatible store with its own keys (task 0367).
+//! (task 0366), the fallback behind the store.
 
 use std::time::Duration;
 
@@ -21,7 +19,7 @@ use tracing::warn;
 use super::{FetchError, ObjectFetcher};
 use crate::galexie_key::{PUBLIC_LAKE_PREFIX, object_key};
 
-/// SDF's public data lake: Galexie keys identical to BE's bucket, under
+/// SDF's public data lake: Galexie keys identical to the store's, under
 /// [`PUBLIC_LAKE_PREFIX`].
 pub const PUBLIC_LAKE_BUCKET: &str = "aws-public-blockchain";
 pub const PUBLIC_LAKE_REGION: &str = "us-east-2";
@@ -119,14 +117,6 @@ impl S3Fetcher {
                 detail: DisplayErrorContext(&err).to_string(),
             }),
         }
-    }
-
-    /// Build from the ambient AWS config (Lambda execution role).
-    pub async fn from_env(bucket: impl Into<String>) -> Self {
-        let cfg = aws_config::defaults(aws_config::BehaviorVersion::latest())
-            .load()
-            .await;
-        Self::new(Client::new(&cfg), bucket)
     }
 }
 

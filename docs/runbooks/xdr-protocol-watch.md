@@ -115,9 +115,10 @@ it keeps failing, check whether `https://horizon.stellar.org/` or
    must be the one core uses for that protocol (on 2026-09-29 rs-stellar-xdr
    `main` carried protocol-29 XDR under the label `28.0.0`).
 3. Bump `stellar-xdr` in `Cargo.toml`, open the PR, and **deploy** it before the
-   vote — a merged bump does nothing until the binary ships
-   (`docs/runbooks/deploy-ledger-processor.md`; 0091 was merged and prod stayed
-   frozen until 0094 shipped it). Task 0277 is the protocol 28 bump, done this
+   vote — a merged bump does nothing until the binary ships, and
+   for the processor a release is not enough: the box runs the digest pinned in
+   the explorer's repository (`docs/runbooks/deploy-ledger-processor.md`; 0091 was
+   merged and prod stayed frozen until 0094 shipped it). Task 0277 is the protocol 28 bump, done this
    way.
 
 **BEHIND** — mainnet has voted and a crate for its protocol is published. Same

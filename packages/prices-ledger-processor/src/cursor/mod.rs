@@ -11,9 +11,8 @@ pub use stub_file::StubFileCursor;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CursorError {
-    /// No checkpoint exists yet — a genuine first run. Distinct from [`Self::Read`]
-    /// so callers can seed on emptiness WITHOUT also seeding on a transient read
-    /// failure (which would clobber a healthy durable cursor).
+    /// No checkpoint exists yet: an operator writes the first one. Distinct from
+    /// [`Self::Read`], a failure that says nothing about the row.
     #[error("cursor is empty (no checkpoint yet)")]
     Empty,
     #[error("cursor read failed: {0}")]

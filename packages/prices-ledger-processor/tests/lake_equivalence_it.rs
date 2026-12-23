@@ -63,7 +63,7 @@ fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is required"))
 }
 
-/// The pool registry the Lambda loads at a cold start, from `LAKE_EQ_POOLS`: a
+/// The pool registry `serve` loads at its start, from `LAKE_EQ_POOLS`: a
 /// TSV of `prices.pool_registry FINAL` (contract_id, venue, token0, token1,
 /// pool_type, wasm_hash). Without it only pools a window's own factory events
 /// create are known, and most AMM trades are skipped.

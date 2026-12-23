@@ -93,7 +93,7 @@ jobs:
               # touches the subscriber, must run it.
               - 'packages/prices-api/src/portal/sources.rs'
               - 'packages/prices-api/src/main.rs'
-              # `METRIC_NAMESPACE` must equal the namespace the IAM grants name
+              # `METRIC_NAMESPACE` must equal the namespace the IAM grant names
               # (task 0367): `tools/scripts/ingest-metrics.test.mjs`, run by
               # this job, compares the two, so a PR that only changes the Rust
               # side must run it.
@@ -234,7 +234,7 @@ jobs:
       # features their Lambda / operator builds use. prices-ingest-core was
       # linted nowhere before (this step ran `--no-deps` on the ledger
       # processor alone), which is how ten findings piled up (task 0139).
-      - run: cargo clippy -p prices-ingest-core -p prices-ledger-processor -p asset-discovery -p sdex-backfill -p events-backfill -p oracle-worker --all-targets --features prices-ledger-processor/lambda,asset-discovery/lambda,sdex-backfill/aws-mtls,oracle-worker/lambda -- -D warnings
+      - run: cargo clippy -p prices-ingest-core -p prices-ledger-processor -p asset-discovery -p sdex-backfill -p events-backfill -p oracle-worker --all-targets --features prices-ledger-processor/aws,asset-discovery/lambda,sdex-backfill/aws-mtls,oracle-worker/lambda -- -D warnings
       # The operator binaries `coarse-repair` and `load-external-rate` declare
       # `required-features = ["aws-mtls"]`, so `cargo check --workspace` and
       # `cargo test --workspace` skip them entirely, and the Lambda build names

@@ -1,11 +1,10 @@
-//! The reconcile as a long-running service (task 0367): [`run`] in place of the
-//! Lambda's doorbell. The same [`Reconciler::run`], one runner at a time: two
-//! would race the cursor. That is not checked here; the cutover stops the Lambda
-//! before it starts this.
+//! The reconcile as a long-running service (task 0367): [`run`] around
+//! [`Reconciler::run`], one runner at a time: two would race the cursor. That is
+//! not checked here, so never start a second one.
 //!
-//! What the Lambda gets for free and a service does not: a limit on each run,
-//! a wait between attempts, and a cold start now and then. There is no
-//! background task, so none can end unnoticed: a panic ends the process.
+//! It adds a limit on each run, a wait between attempts, and a fresh load of the
+//! registries now and then. There is no background task, so none can end
+//! unnoticed: a panic ends the process.
 
 use std::future::Future;
 use std::pin::pin;
@@ -20,13 +19,15 @@ use crate::object_fetcher::{LakeRun, ObjectFetcher};
 use crate::reconcile::Reconciler;
 use crate::sink::{CandleSink, ColdStart, SinkError};
 
-/// The most ledgers one run reads: production's `ledgerProcessor.maxIterations`.
-/// It must stay above the ledgers of one minute (12 at most), or a run writes a
-/// PARTIAL minute (task 0282).
+/// The most ledgers one run reads. It must stay above the ledgers of one minute:
+/// a run writes a minute only once it has read past its end, and one that cannot
+/// flushes a PARTIAL minute (task 0282, `ForcedPartialFlushes`). A cap, not a
+/// target: a run that needs 13 ledgers stops at 13. Pubnet closed at most 12 in a
+/// minute (7 days, 10,560 minutes, measured 2026-09-15).
 const MAX_ITERATIONS: usize = 32;
 
-/// The longest one run may take: the Lambda's function timeout. A run cut here
-/// is a kill before the cursor write, so the next one starts where it did.
+/// The longest one run may take. A run cut here is a kill before the cursor
+/// write, so the next one starts where it did.
 const RUN_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The longest one metric publish may take. The CloudWatch client gives up
@@ -37,8 +38,7 @@ const PUBLISH_TIMEOUT: Duration = Duration::from_secs(10);
 /// each minute, the period of the alarm planned on it.
 const LAG_EVERY: Duration = Duration::from_secs(30);
 
-/// Wait after a run that moved nothing: about one ledger's time, the pace of the
-/// Lambda's doorbells.
+/// Wait after a run that moved nothing: about one ledger's time.
 // ponytail: each run reads the whole open minute again, up to 12 files. If this
 // wait must get shorter, ask for the next file alone before starting a run.
 const IDLE_WAIT: Duration = Duration::from_secs(5);
@@ -49,9 +49,9 @@ const IDLE_WAIT: Duration = Duration::from_secs(5);
 const RETRY_WAIT: Duration = Duration::from_secs(5);
 const RETRY_WAIT_MAX: Duration = Duration::from_secs(20);
 
-/// How often the registries are loaded again. The Lambda's cold starts did it,
-/// every ~2 h: without it a token flagged `is_sac` after the start is never a
-/// candidate (task 0242), and decimals added by hand are never read (task 0329).
+/// How often the registries are loaded again: without it a token flagged `is_sac`
+/// after the start is never a candidate (task 0242), and decimals added by hand
+/// are never read (task 0329).
 const REFRESH_EVERY: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// The longest one load of the registries may take, at the start and after it.

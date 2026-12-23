@@ -62,9 +62,7 @@
       "price_ohlcv_1M": 3888000
     },
     "currentPricesFreshnessSeconds": 900,
-    "ledgerProcessorLagSeconds": 120,
     "chDiskFreePercent": 20,
-    "dlqEscalationDepths": [10, 50],
     "usdSanityEscalationCounts": [1, 100, 10000],
     "sacContractIdentitiesActionsEnabled": true,
     "sacIdentityAlarmsEnabled": true,
@@ -73,13 +71,5 @@
       "channelIdSsmParam": "/prices/production/slack-channel-id",
       "signupsChannelIdSsmParam": "/prices/production/slack-signups-channel-id"
     }
-  },
-  "ledgerProcessor": {
-    "memoryMb": 512,
-    "timeoutSeconds": 60,
-    "reservedConcurrency": 1,
-    "sqsBatchSize": 1,
-    "maxReceiveCount": 10,
-    "maxIterations": 32
   }
 }

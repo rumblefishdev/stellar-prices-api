@@ -1,5 +1,5 @@
-//! The Prices Ledger Processor as a service on the box (task 0367):
-//! `prices_ledger_processor::serve` around the same reconcile the Lambda runs.
+//! The Prices Ledger Processor, a service on the box (task 0367):
+//! `prices_ledger_processor::serve` around the reconcile.
 //!
 //! Ledger files come from the box store (versitygw), and from SDF's public lake
 //! when the store has none or gives no answer for two minutes. ClickHouse is
@@ -18,10 +18,9 @@
 //! - `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` — for CloudWatch
 //!   only.
 //!
-//! Optional: `SOROBAN_RPC_URL`, with the Lambda's default, and `RUST_LOG`.
+//! Optional: `SOROBAN_RPC_URL`, by default the public RPC, and `RUST_LOG`.
 //!
-//! The cursor must exist: the service goes on from where the Lambda stopped and
-//! never seeds one. SIGTERM ends it after the run it is on, 70 s at most.
+//! The cursor must exist: the service goes on from it and never seeds one. SIGTERM ends it after the run it is on, 70 s at most.
 
 use std::sync::Arc;
 

@@ -406,19 +406,6 @@ export interface EnvironmentConfig {
      */
     readonly currentPricesFreshnessSeconds: number;
     /**
-     * Ingestion-lag threshold (seconds) for the live ledger-processor alarm
-     * (task 0056 finding B). Watches the `prices-ingest-{env}` SQS queue's
-     * `ApproximateAgeOfOldestMessage` — the honest "processor is falling
-     * behind" signal, since the ledger-processor emits no custom lag metric.
-     * Ledgers close ~every 5–6 s and a healthy processor drains the doorbell in
-     * seconds, so an oldest-message age sustained (5×1 min) above this means
-     * live ingestion is lagging. Default 120 s — above the ADR 0007 / task 0038
-     * `lag_seconds > 60s` intent, to give routine deploys / cold starts headroom
-     * before the sustained-lag alarm pages (a real stall keeps climbing well
-     * past it).
-     */
-    readonly ledgerProcessorLagSeconds: number;
-    /**
      * Free-space floor (percent) on the ClickHouse host's filesystem, below
      * which `prices-{env}-ch-disk-free` fires (task 0204, gap 1).
      *
@@ -450,29 +437,6 @@ export interface EnvironmentConfig {
      * or neither.
      */
     readonly chDiskFreePercent: number;
-    /**
-     * Extra depths at which the ingest-DLQ alarm escalates (task 0204, gap 2).
-     *
-     * On 2026-08-13 Slack showed one message: `ApproximateNumberOfMessagesVisible
-     * >= 1`. By morning the DLQ held **91**, and nobody reading the channel could
-     * tell 1 from 91. That is not a tuning miss — a CloudWatch alarm notifies on
-     * a **state transition**, so an alarm already latched in ALARM says nothing
-     * further no matter how far the queue climbs.
-     *
-     * Each depth here becomes an additional alarm on the same metric, so a
-     * growing DLQ crosses a new threshold and produces a new Slack message.
-     * The `>= 1` rung is the pre-existing `prices-{env}-ledger-processor-dlq`
-     * alarm and is NOT listed here — these are the rungs above it.
-     *
-     * Defaults to `[10, 50]`: 1 means a ledger was dropped and always warrants a
-     * look; 10 means it is not a lone poison pill but something systemic; 50
-     * means an outage is in progress (the 2026-08-13 event reached 91, so it
-     * would have lit every rung).
-     *
-     * Must be strictly increasing integers above 1 — equal or descending rungs
-     * would fire out of order and make the ladder unreadable.
-     */
-    readonly dlqEscalationDepths: readonly number[];
     /**
      * Counts at which the USD-correctness alarms escalate (task 0204, gap 4).
      *
@@ -565,69 +529,6 @@ export interface EnvironmentConfig {
        */
       readonly signupsChannelIdSsmParam?: string;
     };
-  };
-
-  // Ledger Processor ingest (consumed by IngestStack — task 0038)
-
-  /**
-   * Sizing + SQS-source tuning for the live Prices Ledger Processor
-   * Lambda. The Lambda is a content-free SQS "doorbell" consumer; per
-   * the 2026-06-10 cross-team decision (task 0038 §C.1) the doorbells
-   * arrive via SNS fan-out off BE's `stellar-ledger-data` bucket
-   * (`S3 → SNS → prices-ingest SQS + DLQ → Lambda`).
-   *
-   * Mirrors BE's indexer knobs (`compute-stack.ts`): `batchSize = 1`
-   * and `reservedConcurrency = 1` are **load-bearing for ordering**
-   * — two concurrent invocations would race the cursor — not perf
-   * preferences. `maxReceiveCount = 10` (vs the usual 3) absorbs the
-   * ESM over-poll/throttle churn that `concurrency = 1` induces so a
-   * processable doorbell is never false-DLQ'd.
-   */
-  readonly ledgerProcessor: {
-    /** Lambda memory (MB). */
-    readonly memoryMb: number;
-    /** Lambda timeout (seconds). The SQS visibility timeout is set to this + 60s. */
-    readonly timeoutSeconds: number;
-    /** Reserved concurrency. MUST be 1 — serial execution is the ordering guarantee. */
-    readonly reservedConcurrency: number;
-    /** SQS event-source batch size. 1 mirrors BE (doorbell, body ignored). */
-    readonly sqsBatchSize: number;
-    /** SQS redrive threshold before a message lands in the DLQ. */
-    readonly maxReceiveCount: number;
-    /**
-     * Max contiguous ledgers walked per reconcile run (`MAX_ITERATIONS`).
-     * Bounds one invocation's S3 fetch + decode budget against the Lambda
-     * timeout; the Rust default is 16.
-     *
-     * ⚠️ **Task 0282 made this load-bearing for correctness, not just latency.**
-     * A run may only write a minute once it has walked PAST the end of it, so
-     * the budget must fit `ledgers-per-minute + 1`. If one minute ever holds
-     * `maxIterations` ledgers the run can never see past it, and without the
-     * `forced_progress` escape hatch ingestion would stop dead with every
-     * external signal reading healthy (the doorbell is consumed, the queue
-     * drains, no error). The hatch flushes a PARTIAL minute instead — which
-     * re-creates the 0282 loss for that minute — and raises
-     * `ForcedPartialFlushes`.
-     *
-     * Raised 16 → 32 deliberately: this is a CAP, not a target, so a run that
-     * needs 13 ledgers still stops at 13 and the extra headroom costs nothing.
-     * Measured 2026-09-15 over 7 days / 10,560 minutes, pubnet produced 10
-     * ledgers/min 24.2%, 11 ledgers 75.7%, 12 ledgers 0.05% and never more —
-     * so the worst walk is 13. Timeout headroom is ample: p99 invocation
-     * duration is 452 ms against a 60 s timeout.
-     */
-    readonly maxIterations: number;
-    /**
-     * KMS key ARN protecting BE's `stellar-ledger-data` bucket, if it is
-     * SSE-KMS encrypted. When set, the ledger-processor role is granted
-     * `kms:Decrypt` on this key — `grantRead` on a bucket imported by
-     * attributes (no `encryptionKey`) does NOT add it, so without this a
-     * KMS-encrypted bucket returns `AccessDenied` on every `GetObject`
-     * (which the fetcher maps to a hard error that DLQ's the doorbell, not
-     * a gap). Leave unset for an SSE-S3 / unencrypted bucket. Confirm with
-     * BE (task 0038 §C.2).
-     */
-    readonly bucketKmsKeyArn?: string;
   };
 }
 
@@ -1119,23 +1020,6 @@ export function validateConfig(config: EnvironmentConfig): void {
         `opsAlarms.chDiskFreePercent must be a number in (0, 100) exclusive, got: ${ops.chDiskFreePercent}`,
       );
     }
-    if (!Array.isArray(ops.dlqEscalationDepths)) {
-      errors.push('opsAlarms.dlqEscalationDepths missing or not an array');
-    } else {
-      // Rung 1 is the pre-existing `>= 1` alarm, so every configured rung must
-      // sit above it, and they must ascend — a ladder that repeats or descends
-      // fires out of order and tells the reader nothing about severity.
-      let previous = 1;
-      for (const depth of ops.dlqEscalationDepths) {
-        if (!Number.isInteger(depth) || depth <= previous) {
-          errors.push(
-            `opsAlarms.dlqEscalationDepths must be strictly increasing integers above 1, got: [${ops.dlqEscalationDepths.join(', ')}]`,
-          );
-          break;
-        }
-        previous = depth;
-      }
-    }
     if (!Array.isArray(ops.usdSanityEscalationCounts)) {
       errors.push(
         'opsAlarms.usdSanityEscalationCounts missing or not an array',
@@ -1212,14 +1096,6 @@ export function validateConfig(config: EnvironmentConfig): void {
         `opsAlarms.sacIdentityAlarmsEnabled must be a boolean, got: ${ops.sacIdentityAlarmsEnabled}`,
       );
     }
-    if (
-      !Number.isInteger(ops.ledgerProcessorLagSeconds) ||
-      ops.ledgerProcessorLagSeconds < 1
-    ) {
-      errors.push(
-        `opsAlarms.ledgerProcessorLagSeconds must be a positive integer (seconds), got: ${ops.ledgerProcessorLagSeconds}`,
-      );
-    }
     if (ops.slack !== undefined) {
       const isSsmName = (v: unknown): boolean =>
         typeof v === 'string' && v.startsWith('/') && v.length > 1;
@@ -1247,54 +1123,6 @@ export function validateConfig(config: EnvironmentConfig): void {
     ) {
       errors.push(
         `opsAlarms.notificationEmail, when set, must be an email address, got: ${ops.notificationEmail}`,
-      );
-    }
-  }
-
-  const lp = config.ledgerProcessor;
-  if (!lp || typeof lp !== 'object') {
-    errors.push('ledgerProcessor missing or not an object');
-  } else {
-    if (!Number.isInteger(lp.memoryMb) || lp.memoryMb < 128) {
-      errors.push(
-        `ledgerProcessor.memoryMb must be an integer >= 128, got: ${lp.memoryMb}`,
-      );
-    }
-    if (!Number.isInteger(lp.timeoutSeconds) || lp.timeoutSeconds < 1) {
-      errors.push(
-        `ledgerProcessor.timeoutSeconds must be a positive integer, got: ${lp.timeoutSeconds}`,
-      );
-    }
-    // Ordering correctness depends on serial execution — reject anything
-    // but 1. Two concurrent invocations would race the cursor (BE's
-    // load-bearing `reservedConcurrentExecutions = 1`, mirrored here).
-    if (lp.reservedConcurrency !== 1) {
-      errors.push(
-        `ledgerProcessor.reservedConcurrency must be exactly 1 (serial execution is the ordering guarantee), got: ${lp.reservedConcurrency}`,
-      );
-    }
-    if (!Number.isInteger(lp.sqsBatchSize) || lp.sqsBatchSize < 1) {
-      errors.push(
-        `ledgerProcessor.sqsBatchSize must be a positive integer, got: ${lp.sqsBatchSize}`,
-      );
-    }
-    if (!Number.isInteger(lp.maxReceiveCount) || lp.maxReceiveCount < 1) {
-      errors.push(
-        `ledgerProcessor.maxReceiveCount must be a positive integer, got: ${lp.maxReceiveCount}`,
-      );
-    }
-    if (!Number.isInteger(lp.maxIterations) || lp.maxIterations < 1) {
-      errors.push(
-        `ledgerProcessor.maxIterations must be a positive integer, got: ${lp.maxIterations}`,
-      );
-    }
-    if (
-      lp.bucketKmsKeyArn !== undefined &&
-      (typeof lp.bucketKmsKeyArn !== 'string' ||
-        !lp.bucketKmsKeyArn.startsWith('arn:aws:kms:'))
-    ) {
-      errors.push(
-        `ledgerProcessor.bucketKmsKeyArn, when set, must be a KMS key ARN, got: ${lp.bucketKmsKeyArn}`,
       );
     }
   }

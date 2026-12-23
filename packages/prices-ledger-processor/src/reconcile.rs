@@ -1,10 +1,10 @@
-//! Doorbell-cursor reconcile loop.
+//! The reconcile loop.
 //!
 //! Mirrors BE's indexer: read cursor, derive the next S3 key, fetch, decode,
 //! extract+bucket, write, advance the cursor **last**. Stops at the first gap,
 //! at `max_iterations`, or, past its time budget, at the last whole minute it
 //! has read (task 0366, [`Reconciler::with_time_budget`]). The cursor write is the ordering barrier — a crash before
-//! it leaves the cursor unchanged and the next invocation re-processes the run.
+//! it leaves the cursor unchanged and the next run re-processes the same ledgers.
 //!
 //! ⚠️ **Re-processing is near-idempotent, not idempotent.** A re-read minute is
 //! rebuilt whole and carries the same payload, so the surviving row is correct.
@@ -40,12 +40,12 @@
 //! clear. The coarse tiers shift by the same ~60 s against thresholds of 3,600 s
 //! and up.
 //!
-//! ⚠️ **Re-reads.** Each doorbell re-fetches and re-decodes every ledger held
-//! back since the minute last turned — 1 object on the first doorbell of a
+//! ⚠️ **Re-reads.** Each run re-fetches and re-decodes every ledger held
+//! back since the minute last turned — 1 object on the first run of a
 //! minute, growing to ~12 on the last, so roughly a 6-7x average increase in S3
 //! GETs, zstd decompression and extraction work. That is the price of keeping no
-//! accumulator state between invocations, which is what makes a cold start
-//! behave like a warm one. It scales with ledgers-per-minute, the same factor
+//! accumulator state between runs, which is what makes a restart
+//! harmless. It scales with ledgers-per-minute, the same factor
 //! that drives the budget-exhausted escape hatch in `run_end` below.
 //!
 //! 🔑 **The cursor always parks on a minute boundary** (outside the escape
@@ -80,7 +80,7 @@ use crate::sink::{CandleSink, SinkError};
 
 /// The live processor's time budget, for [`Reconciler::with_time_budget`]: past
 /// it a run ends at its last whole minute, never before one (task 0366). A third
-/// of the 60 s limit on one run (the Lambda's timeout, `serve`'s own), leaving
+/// of the 60 s limit on one run (`serve`'s), leaving
 /// room for one more read, the writes and the metric publish: a run commits its
 /// cursor only at its end, so one that outlives the limit saves nothing.
 pub const RUN_TIME_BUDGET: Duration = Duration::from_secs(20);
@@ -116,7 +116,7 @@ pub struct RunStats {
     /// ⚠️ True means this run re-created the task-0282 loss for that one minute.
     /// It is published as `ForcedPartialFlushes` so an alarm can see it — a WARN
     /// line alone is not observable, and every other signal on this path reads
-    /// healthy (the doorbell is consumed, the queue drains, no error is raised).
+    /// healthy (no error is raised).
     pub forced_partial_flush: bool,
     /// How the order-book fills this run WROTE were priced (task 0286 phase 2).
     pub offer_lookups: OfferLookupCounts,
@@ -143,10 +143,9 @@ pub struct RunStats {
     pub ch_write: Option<WriteLatency>,
 }
 
-/// Warm per-container processing state: the asset registry (identities loaded
-/// from `prices.assets` at cold start) and the incrementally-grown AMM venue/pool
-/// registries. Persisting these across invocations lets a warm Lambda resolve
-/// pools discovered earlier in its lifetime.
+/// Processing state kept between runs: the asset registry (identities loaded
+/// from `prices.assets` at the start) and the incrementally-grown AMM venue/pool
+/// registries, so a run resolves pools an earlier one discovered.
 pub struct ProcessingState {
     pub assets: AssetRegistry,
     pub registries: Registries,
@@ -158,7 +157,7 @@ pub struct ProcessingState {
     /// run. Init: everything loaded at cold start is already in the table.
     pub persisted_pools: HashMap<String, PoolRegistryRow>,
     /// Resolves Soroban token decimals a decode reports missing (task 0329).
-    /// Warm across invocations, like the registries, so a token that will not
+    /// Kept between runs, like the registries, so a token that will not
     /// resolve is not re-asked on every ledger.
     pub decimals: DecimalsResolver,
 }
@@ -221,13 +220,13 @@ where
     }
 
     /// Past `budget` a run ends at its last whole minute (task 0366), so a
-    /// slow source cannot stretch it into the Lambda timeout, which would save
+    /// slow source cannot stretch it into the caller's limit, which would save
     /// nothing. Never before a whole minute is in hand: such a run would hold
     /// and save nothing either, so it keeps reading. A source too slow to
-    /// deliver one minute within the timeout then fails the run (Lambda
-    /// `Errors`) instead of holding it in silence, run after run. A read the
-    /// source gives up on itself (the lake's, cut at 8 s) is a gap instead,
-    /// and a run with no whole minute then holds.
+    /// deliver one minute within the limit then fails the run instead of
+    /// holding it in silence, run after run. A read the source gives up on
+    /// itself (the lake's, cut at 8 s) is a gap instead, and a run with no
+    /// whole minute then holds.
     pub fn with_time_budget(mut self, budget: Duration) -> Self {
         self.time_budget = budget;
         self
@@ -241,15 +240,14 @@ where
     }
 
     /// Replace what a cold start loaded with a fresh load (task 0367): `serve`
-    /// runs for weeks, where the Lambda starts cold every ~2 h. Between runs
-    /// only. Nothing is lost with the old state: whatever it had not written yet
-    /// comes from ledgers the cursor has not passed, so the next run learns it
-    /// again.
+    /// runs for weeks. Between runs only. Nothing is lost with the old state:
+    /// whatever it had not written yet comes from ledgers the cursor has not
+    /// passed, so the next run learns it again.
     pub async fn refresh(&self, assets: AssetRegistry, registries: Registries) {
         *self.state.lock().await = initial_state(assets, registries);
     }
 
-    /// One reconcile run for a LONG-RUNNING caller (the Lambda, `serve`).
+    /// One reconcile run for a LONG-RUNNING caller (`serve`).
     /// Minutes the run did not see the end of are held back for the next run.
     pub async fn run(&self, max_iterations: usize) -> Result<RunStats, ReconcileError> {
         self.run_inner(max_iterations, false).await
@@ -448,19 +446,17 @@ where
         // cursor to the last ledger of the last COMPLETE minute. The held-back
         // ledgers are re-read next run and their minute is written once, whole.
         // Re-reading is what keeps this crash-safe: no accumulator state has to
-        // survive between invocations, so a cold start behaves like a warm one.
+        // survive between runs, so a restart costs nothing.
         let (open_minute, split) = run_boundary(&ledger_minutes);
 
         // FIX 2 — forced progress. Holding back is only safe while a LATER run
         // can reach the next minute. If this run filled its whole iteration
         // budget and every ledger still shared one minute, waiting cannot help:
         // the next run fetches the same ledgers, finds the same open minute, and
-        // holds back again — forever, with no error, no Err arm, and no alarm
-        // (the SQS doorbell is consumed successfully every time, so
-        // `ApproximateAgeOfOldestMessage` stays at 0). Ingestion would stop dead
-        // while every signal read healthy.
+        // holds back again — forever, with no error, and no Err arm.
+        // Ingestion would stop dead while every run succeeded.
         //
-        // Production runs `maxIterations: 32` (`infra/envs/production.json`).
+        // Production runs `serve::MAX_ITERATIONS` = 32.
         // Measured over 7 days the network never closed more than 12 ledgers in a
         // minute, so the longest walk that must see a minute turn is 13. Crossing
         // 32 needs a sub-2 s close time — a deliberate network change, not drift.
@@ -504,10 +500,10 @@ where
         // derived ids, so persisting the dimension row before the fact rows
         // keeps `prices.assets` referentially ahead of `price_ohlcv_*`. Only the
         // registry's pending identities, not the whole registry (task 0132); a
-        // run that discovered nothing new writes nothing. The registry is warm
-        // across invocations, so drain the pending set ONLY after the write
-        // succeeds — if it fails here the run returns early (cursor unmoved,
-        // doorbell redelivered) and the next run retries these same assets.
+        // run that discovered nothing new writes nothing. The registry is kept
+        // between runs, so drain the pending set ONLY after the write
+        // succeeds — if it fails here the run returns early (cursor unmoved)
+        // and the next run retries these same assets.
         self.sink.write_new_assets(&state.assets).await?;
         state.assets.clear_pending();
 
