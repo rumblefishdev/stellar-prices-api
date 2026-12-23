@@ -32,8 +32,9 @@ next release starts the sale, so this is merged only when:
 
 - the facilitator's alarms and channels for mainnet are ready (stellar-x402 0191, 0194, 0195). With
   one channel payments wait in line, and a buyer at its end can pay and get no data;
-- the mainnet key exists, and its owner has a plan. On `free` the sales stop after 1,000 payments a
-  month, which one buyer can use up for 1 USDC.
+- mainnet's facilitator knows the API key this API already sends, and its owner is on the `basic`
+  plan there. On `free` the sales stop after 1,000 payments a month, which one buyer can use up for
+  1 USDC.
 
 ## Context
 
@@ -55,10 +56,8 @@ The account's own key guards real USDC now, though its secret keeps a testnet na
 1. `infra/src/lib/types.ts`: `x402.network` may be `stellar:pubnet`.
 2. `infra/envs/production.json`: the network. The account and the prices stay. The sandbox
    ends with it, as it applies to testnet only.
-3. A person puts a mainnet key in the secret `prices/production/x402/api-key`, then deploys. The
-   secret holds a testnet key today. Change it right before the deploy: a running handler keeps the key
-   it started with, so one started between the two sends the wrong network's key and its payments are
-   refused, and nobody is charged. A rollback to testnet puts the testnet key back in the same way.
+3. A person deploys. The secret `prices/production/x402/api-key` doesn't change: one key serves both
+   networks (stellar-x402 0196). A rollback to testnet needs no change of the key either.
 4. One paid request on each of the three routes, checked on chain, right after the deploy. It is the
    only proof of the key, and the catalog lists a route only after a payment.
 
