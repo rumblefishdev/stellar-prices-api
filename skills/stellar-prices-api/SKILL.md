@@ -176,16 +176,20 @@ When the user chose the connector and said yes, and your tools include `call_pai
 The server must be set to mainnet (`STELLAR_X402_NETWORK` `stellar:pubnet`); a
 testnet one cannot pay here. It counts every payment it sends, so a request the
 route refuses (nothing settled) still ends as `payment_unknown` and uses up the
-server's daily budget. The `0.005` routes need `STELLAR_X402_MAX_PER_CALL` of at
+server's daily budget. The same error also comes after a timeout or an answer over
+the server's size limit, when the money may have moved: before you pay again, pass the
+error's `payment` to `check_payment`, and pay only when it says `not_settled`. The `0.005` routes need `STELLAR_X402_MAX_PER_CALL` of at
 least `50000`.
 
 **Setting the connector up.** Without `call_paid_http`, the user sets the
-connector up once, in Claude Desktop: clone its `develop` branch (`git clone -b develop https://github.com/rumblefishdev/stellar-x402`; the default branch does not have these tools yet), build `apps/mcp-local`, and add
+connector up once, in Claude Desktop: clone its `develop` branch (`git clone -b develop https://github.com/rumblefishdev/stellar-x402`; the default branch pays on testnet only), build `apps/mcp-local`, and add
 it to `claude_desktop_config.json` with `STELLAR_X402_DISCOVERY_URL` set to
 `https://x402-facilitator.sorobanscan.com`, `STELLAR_X402_NETWORK` set to
 `stellar:pubnet`, the `https` URL of a mainnet Soroban RPC in
-`STELLAR_X402_RPC_URL`, the payer's secret in `STELLAR_X402_SECRET_KEY`, a `STELLAR_X402_MAX_PER_CALL` of at least `50000` and
-a `STELLAR_X402_DAILY_BUDGET`. Then they quit Claude Desktop fully and start it
+`STELLAR_X402_RPC_URL`, the payer's secret in `STELLAR_X402_SECRET_KEY`, a `STELLAR_X402_MAX_PER_CALL` of at least `50000`,
+a `STELLAR_X402_DAILY_BUDGET`, and `STELLAR_X402_MAX_RESPONSE_BYTES` set to `2000000`:
+up to 5000 candles come in one answer, over the default 100 kB, and an answer refused
+for its size is already paid for. Then they quit Claude Desktop fully and start it
 again: the server shows under + → Connectors, and its tools are there in a new
 conversation. The steps and a config to copy:
 [the server's README, Claude Desktop](https://github.com/rumblefishdev/stellar-x402/blob/develop/apps/mcp-local/README.md#claude-desktop).
@@ -239,7 +243,9 @@ const res = await pay(
 const receipt = res.headers.get('payment-response');
 console.error(
   `HTTP ${res.status}`,
-  receipt ? decodePaymentResponseHeader(receipt) : '(not settled)',
+  receipt
+    ? decodePaymentResponseHeader(receipt)
+    : '(no settlement in the answer)',
 );
 console.log(await res.text());
 if (!res.ok) process.exitCode = 1;
