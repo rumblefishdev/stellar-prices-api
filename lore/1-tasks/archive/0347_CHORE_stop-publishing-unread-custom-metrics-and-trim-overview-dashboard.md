@@ -2,7 +2,7 @@
 id: "0347"
 title: "Stop publishing 14 custom metrics (15 series) that nothing reads or that duplicate AWS/Lambda, and trim prices-production-overview to the 50-metric free tier"
 type: CHORE
-status: active
+status: completed
 related_adr: []
 related_tasks: ["0218", "0231", "0111", "0056", "0344"]
 tags: [layer-infra, layer-workers, priority-low, effort-small, observability, cloudwatch, cost]
@@ -33,6 +33,13 @@ history:
       In code with 0346, one PR. Re-checked: the live dashboards read none of
       the 14. Dashboard cut from 60 to 50: the nine worker Throttles (all 0
       for 30 days) and ledger-processor ConcurrentExecutions. Not deployed.
+  - date: 2026-12-23
+    status: completed
+    who: stkrolikiewicz
+    note: >
+      On production since prod-2026-12-08 (#445). Two weeks later `list-metrics`
+      shows none of the 14 names in the four namespaces, and the live dashboard
+      has 50 distinct metrics. The account still has 3 dashboards.
 ---
 
 # Stop publishing unread custom metrics; trim the overview dashboard
@@ -145,8 +152,8 @@ counts 22 unread series. This task keeps these:
 
 ## Acceptance Criteria
 
-- [ ] None of the 14 metrics (15 series) above is published after a deploy (`list-metrics`
-      stops showing them after 14 days).
+- [x] None of the 14 metrics (15 series) above is published after a deploy (`list-metrics`
+      stops showing them after 14 days). Checked on 2026-12-23.
 - [x] Unit tests and doc comments are updated. The runbook's "Metrics to watch"
       names the AWS/Lambda metrics.
 - [x] `prices-production-overview` has ≤ 50 distinct metrics. Synth or the
