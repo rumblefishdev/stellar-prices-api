@@ -32,8 +32,8 @@ without an API key on testnet. The API must send one before that day, or every p
 
 ## Status: Active
 
-**Current state:** the code is ready and the secret holds a testnet key. When the paid routes move to
-mainnet (0375), a mainnet key replaces it there.
+**Current state:** the code is ready and the secret holds the API's key. The
+same key serves both networks, so it stays when the paid routes move to mainnet (0375).
 
 ## Context
 
