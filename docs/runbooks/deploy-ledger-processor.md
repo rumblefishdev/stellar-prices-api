@@ -5,9 +5,13 @@ production. No prior context assumed. Follow the steps top to bottom.
 
 > **Since 2026-12-23 this Lambda is off**: production's processor is the service on
 > ch-prod-01 (task 0367), and the Lambda is its rollback. This runbook ships the
-> Lambda only, and its checks that expect new runs fail while it is off. A new
-> version of the service: `infra/README.md` § Releasing to production. Turning the
-> Lambda on: [Back from the box](#back-from-the-box-to-this-lambda-task-0367-1e).
+> Lambda only. A new version of the service: `infra/README.md` § Releasing to
+> production. Turning the Lambda on:
+> [Back from the box](#back-from-the-box-to-this-lambda-task-0367-1e).
+>
+> 🔴 **While the Lambda is off, step 6 says nothing about it.** The service writes
+> the candles, so they keep coming even if the new build is broken. Step 5 shows only
+> that the new code is there. Whether it works shows only when the Lambda runs.
 
 ## What this does
 
