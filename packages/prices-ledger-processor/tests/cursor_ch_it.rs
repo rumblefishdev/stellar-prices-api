@@ -33,9 +33,8 @@ async fn schema() -> Client {
 #[tokio::test]
 #[ignore = "requires ClickHouse — run via tools/scripts/ignored-tests.sh (CI runs it)"]
 async fn empty_id_reads_as_empty_not_read_error() {
-    // A never-written id → 0 rows → `Empty` (the first-run seed signal), which is
-    // distinct from a `Read` error (a transient/failed query) so main seeds ONLY
-    // on emptiness, never on a transient failure that would clobber the cursor.
+    // A never-written id → 0 rows → `Empty`, which is distinct from a `Read`
+    // error (a transient/failed query), so the log says which one stopped `serve`.
     let cursor = ClickHouseCursor::new(schema().await, "it-never-written");
     assert!(matches!(cursor.read().await, Err(CursorError::Empty)));
 }
@@ -72,10 +71,8 @@ async fn cursor_survives_a_new_client_instance() {
 #[tokio::test]
 #[ignore = "requires ClickHouse — run via tools/scripts/ignored-tests.sh (CI runs it)"]
 async fn a_lower_write_never_rewinds_the_cursor() {
-    // The RMT(ledger) guard: even if a stray lower write lands (e.g. a spurious
-    // re-seed to the floor after a transient read error), FINAL keeps the HIGHEST
-    // ledger, so the cursor can't rewind. This is the storage-layer backstop
-    // behind the main.rs "don't seed on a Read error" logic.
+    // The RMT(ledger) guard: even if a stray lower write lands (e.g. an INSERT by
+    // hand), FINAL keeps the HIGHEST ledger, so the cursor can't rewind.
     let cursor = ClickHouseCursor::new(schema().await, "it-rewind-guard");
     cursor.write(63_490_000).await.expect("advance to tip");
     cursor.write(63_352_611).await.expect("stray floor re-seed");

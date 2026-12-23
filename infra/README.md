@@ -117,6 +117,17 @@ A revert PR on `deploy/production`, released like any other. `master` is
 never moved back and never force-pushed; ruleset `master (history)` refuses
 both, for everyone.
 
+**Never revert [#483](https://github.com/rumblefishdev/stellar-prices-api/pull/483)**,
+which removed the ledger processor's Lambda (task 0367, step 1f). To roll back
+the release that has it, revert the pull requests at fault one by one, not the
+release's merge commit; if #483 itself is at fault, fix forward. Compute as it
+was before #483 reads SSM parameters that are deleted after that release, so its
+deploy fails, and the rollback with it. While they still exist it deploys, and
+the Lambda comes back with its queue mapping on. The explorer's playbook then
+refuses to run its role `ingestion`, and the first ledger file written to S3
+again starts the Lambda next to the service on the box: two processors that race
+one cursor.
+
 ### Deploying by hand
 
 Every `make deploy-production*`, `destroy-production*` and

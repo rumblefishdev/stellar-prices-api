@@ -1578,9 +1578,19 @@ Accidental rewind is precisely the bug this design closes.
 
 **Write ordering.** The reconcile loop writes this row **last** each run, after
 the candle write, so a crash in between re-processes the run — which is
-harmless, because the candles are `ReplacingMergeTree`-idempotent. Seeded once
-from `INITIAL_CURSOR` on a genuinely empty table; thereafter the stored value is
-authoritative. Read with `FINAL`.
+harmless, because the candles are `ReplacingMergeTree`-idempotent. Read with
+`FINAL`.
+
+**The first row is the operator's.** The processor never seeds one (task 0367):
+with no row it stops at its start with `cursor is empty`, and its container
+restarts over and over until somebody inserts the ledger to start after
+([`infra/README.md` § 8](../../infra/README.md#8-after-the-deploy)).
+
+So a rewind takes an `INSERT` after the `DELETE`, both with the service stopped,
+of the last ledger of a completed minute. It fills minutes that are missing. It
+does not repair wrong ones: an enriched candle has a higher version than its
+replay, which is discarded
+([`0286-reingest-history.md`](../runbooks/0286-reingest-history.md)).
 
 ---
 

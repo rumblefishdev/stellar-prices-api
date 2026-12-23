@@ -40,12 +40,10 @@ impl Cursor for ClickHouseCursor {
     async fn read(&self) -> Result<u64, CursorError> {
         // FINAL collapses the ReplacingMergeTree(ledger) rows to the highest
         // ledger for this id (the latest checkpoint) even before a background
-        // merge. Two distinct outcomes, kept distinct on purpose:
-        //   - query error (transient CH failure, or a MISSING table) → `Read`,
-        //     which the caller must NOT treat as "seed me" — seeding on a
-        //     transient read would clobber a healthy cursor with the floor.
-        //   - query ok but 0 rows (`None`) → `Empty`, the genuine first-run
-        //     signal the caller seeds on.
+        // merge. Two distinct outcomes, so the log says which one it is:
+        //   - query error (transient CH failure, or a MISSING table) → `Read`;
+        //   - query ok but 0 rows (`None`) → `Empty`: no operator has written the
+        //     first row yet.
         let stored = self
             .client
             .query("SELECT ledger FROM prices.ingest_cursor FINAL WHERE id = ?")

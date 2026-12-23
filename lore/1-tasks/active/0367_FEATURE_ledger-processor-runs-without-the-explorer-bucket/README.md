@@ -450,14 +450,19 @@ In the explorer's window (its 0691). Times in UTC.
   `-dlq-50`. The dashboard shows the lag and the lake reads where the queue, the DLQ
   and the Lambda were. Six alarm texts no longer send the reader to the Lambda.
 - **The crate loses** `src/main.rs`, the features `lambda` and `aws-mtls`, and what
-  only they used. `serve` changes in comments only, so the image on the box needs no
+  only they used. `serve` changes in comments and one log text, so the image on the box needs no
   update.
 - **Evidence:** all five templates synthesized before and after and compared by
   resource: nothing else differs, and no template declares a `/platform/*` parameter.
 
+Before the release: the explorer's rollback of Galexie must leave the service
+running. It removed it and then sent the operator to the Lambda
+([soroban-block-explorer#860](https://github.com/rumblefishdev/soroban-block-explorer/pull/860)).
+
 After the deploy, by hand: delete the seeds nothing reads any more,
 `/prices/production/ledger-processor/initial-cursor` and
-`/prices/production/stellar-network-passphrase`.
+`/prices/production/stellar-network-passphrase`. A rollback of that release must
+not revert #483: `infra/README.md` § Rollback.
 
 ### Design decisions
 
@@ -469,8 +474,10 @@ Emerged:
    every group of ours: 30 days, about 412 MB. What the cutover needs is in this
    task.
 2. **After it there is no rollback to a Lambda.** What is left: the previous digest
-   on the box, and the public lake when the store fails. If the server is lost, so is
-   ClickHouse, and the Lambda could write nothing either.
+   on the box, and the public lake when the store is down or lacks a file. A file
+   written bad, or a store that takes 5 to 8 s a file, needs a hand: the runbook,
+   § Rollback. If the server is lost, so is ClickHouse, and the Lambda could write
+   nothing either.
 3. **The roles may still read `/platform/{env}/*`** (`lambda-baseline.ts`,
    `cicd-stack.ts`). Harmless, and removing it would touch every worker's role and
    the CI/CD stack, which is deployed by hand.

@@ -66,9 +66,11 @@ One process, one runner: two would race the cursor.
 - **Limits:** 60 s a run, 10 s a metric send, 8 s a file read (1 s to connect,
   3 s an attempt, 6 s a call, 2 attempts). After failed runs the wait grows:
   5, 10, then 20 s. A store that answers but does not help never reaches the
-  lake: a corrupt file fails every run as a decode error, and a store slower
-  than ~5 s a file cannot deliver a minute's 12 files in one run. Both stall the
-  service, and only the alarm on the lag sees it.
+  lake: a file that was already bad when it was written fails every run as a
+  decode error, and a store that takes 5 to 8 s to send a file cannot deliver a
+  minute's 12 files in one run. Both stall the service, and only the alarm on the
+  lag sees it. What to do then:
+  [the runbook](../../docs/runbooks/deploy-ledger-processor.md#when-the-store-answers-and-ingestion-stands-still).
 - **The lag.** `IngestionLagSeconds`, in `Prices/Ingest`: now, minus the close
   time of the newest ledger read by the last run that succeeded. It is sent after
   every turn of the loop, also after a failed run, at most every 30 s, so a

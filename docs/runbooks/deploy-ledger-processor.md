@@ -81,14 +81,49 @@ from the same cursor, and rows it writes twice replace each other
 (`ReplacingMergeTree(version)`).
 
 There is no second place to run it: the Lambda it replaced was removed with step
-1f of task 0367. A store or a Galexie that fails needs none, because the
-processor reads the public lake by itself. If ch-prod-01 is lost, so is
-ClickHouse: restore the box first (the explorer's
+1f of task 0367. A Galexie that stops or a store that is down needs none: the
+processor reads from the public lake what the store does not have, at once, or
+after two minutes when the store gives no answer. A store that answers but does
+not help is different: [below](#when-the-store-answers-and-ingestion-stands-still).
+
+If ch-prod-01 is lost, so is ClickHouse: restore the box first (the explorer's
 [`docs/backups.md`](https://github.com/rumblefishdev/soroban-block-explorer/blob/develop/docs/backups.md)),
 then start the service. It reads what is missing from the lake.
 
 If the bad version wrote wrong candles, their range needs a replay:
 [`running-ingestion-components.md`](running-ingestion-components.md).
+
+### When the store answers and ingestion stands still
+
+Three failures of the store stop the processor, and waiting does not help:
+
+| `docker logs`, again and again                            | The store                                                                        | First rule out                                                                                                          |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `reconcile failed` with `decode error`                    | has a file that was already bad when it was written                              | a protocol newer than the image's XDR: [the check](#protocol-version-lag--the-standing-check), and step 3 for the image |
+| `reconcile cut`                                           | answers at once, but takes 5 to 8 s to send a file                               | a ClickHouse that hangs: does the query of step 4 answer?                                                               |
+| `does not exist in the store`, and the container restarts | has lost its bucket: a processor that runs reads the lake, one that starts stops | a wrong `BUCKET_NAME`                                                                                                   |
+
+Take the store away from the processor, and it reads every file from the lake. In
+soroban-block-explorer, on an up-to-date `develop` (the same file pins the
+image), set an address where nothing listens in `docker-compose.prices.yml`, at
+the root, and run the playbook as in step 2:
+
+```yaml
+LEDGER_S3_ENDPOINT: http://127.0.0.1:9
+```
+
+Runs go on failing for two minutes, then `latest_candle` of step 4 climbs. About
+10 minutes later `prices-production-lake-fallback` fires, as it should. If
+`decode error` goes on, the file was not the cause: the protocol is. The lake is
+now the only source, and it stands still at times (over 84 minutes on
+2026-12-18): the processor waits and goes on from its cursor. If this must stay
+for long, make it a pull request: a run from another checkout puts the old
+address back.
+
+Put the old address back the same way: after a bad file, once ingestion has
+caught up; after a slow store, once it is fast again; after a lost bucket, once
+it is back. The explorer's indexer reads the same store with no lake behind it,
+so check it too.
 
 ## Protocol-version lag — the standing check
 
