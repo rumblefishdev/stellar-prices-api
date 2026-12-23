@@ -133,7 +133,7 @@ payment on Stellar. No key, no account with us, no XLM for fees.
 | `POST /x402/v1/prices/batch`     | 0.005 |
 
 They answer the same JSON as their `/v1` twins, for every asset, and take
-**mainnet USDC: real money**. A payment is settled only when the route answers below `400`, so a
+**mainnet USDC: real money**. An asset with no price (`unpriced`) and a request with no candles or prices (`no_data`) answer `404` here. A payment is settled only when the route answers below `400`, so a
 refused request costs nothing. Once the payment was sent, though, a `402` that
 carries a `PAYMENT-RESPONSE`, a `502` or a `504` may still settle: check the
 payer's last transaction on a block explorer before paying again.
@@ -189,7 +189,8 @@ it to `claude_desktop_config.json` with `STELLAR_X402_DISCOVERY_URL` set to
 `STELLAR_X402_RPC_URL`, the payer's secret in `STELLAR_X402_SECRET_KEY`, a `STELLAR_X402_MAX_PER_CALL` of at least `50000` and
 a `STELLAR_X402_DAILY_BUDGET`. Then they quit Claude Desktop fully and start it
 again: the server shows under + → Connectors, and its tools are there in a new
-conversation. The steps and a config to copy:
+conversation. The steps, and a testnet config to copy and
+set to mainnet as above:
 [the server's README, Claude Desktop](https://github.com/rumblefishdev/stellar-x402/blob/develop/apps/mcp-local/README.md#claude-desktop).
 The connector reads `STELLAR_X402_SECRET_KEY`, not the script's
 `STELLAR_SECRET_KEY`. If you have its `search_resources` but not
