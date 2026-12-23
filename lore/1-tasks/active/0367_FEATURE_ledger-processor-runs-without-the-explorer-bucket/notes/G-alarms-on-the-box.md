@@ -1,7 +1,7 @@
 ---
 title: 'Alarms for the processor on the box'
 type: generation
-status: developing
+status: mature
 spawned_from: notes/G-service-on-the-box.md
 tags: [ledger-processor, observability, cloudwatch]
 links:
@@ -12,13 +12,18 @@ history:
     status: developing
     who: stkrolikiewicz
     note: 'Proposed for 1e, measured on production. Not reviewed yet.'
+  - date: 2026-12-22
+    status: mature
+    who: stkrolikiewicz
+    note: 'Built as proposed: infra/src/lib/ingestion-alarms.ts. Replayed on 14.8 days.'
 ---
 
 # Alarms for the processor on the box
 
-**Proposed, not agreed.** Two new alarms replace five. Both read metrics the
-processor sends itself, so they work for the Lambda and for the service, and
-the rollback changes no alarm.
+**Built on 2026-12-22**, as proposed here on 2026-12-18
+(`infra/src/lib/ingestion-alarms.ts`). Two new alarms replace five. Both read
+metrics the processor sends itself, so they work for the Lambda and for the
+service, and the rollback changes no alarm.
 
 ## The two new alarms
 
@@ -118,3 +123,14 @@ empty DLQ. `LakeFallbackReads` has sent no datapoint since its release on 12-17,
 so 10 in 5 minutes is reasoned, not measured: a run on the lake reads every file
 of the open minute, about 90 in 5 minutes at one run a minute, and a file that
 only came late is 1.
+
+## Replayed on production (2026-12-22, read-only)
+
+- **`IngestionLagSeconds`** since its release (`prod-2026-12-22-3`): a datapoint in
+  each of 111 minutes, at most 5.1 s. Under two hours, with no stall in them.
+- **The missing-data half** over all CloudWatch keeps at one minute, 14.8 days or
+  21,360 minutes. The Lambda sends the lag with a run that wrote candles, so a
+  minute without `ClickHouseWriteLatencyMs` is a minute without the lag. There is
+  one such gap, the 15 minutes of 12-11: one alarm, for a real stall.
+- **`LakeFallbackReads`**: no datapoint in 6 days, so no false alarm, and no test of
+  the threshold either.

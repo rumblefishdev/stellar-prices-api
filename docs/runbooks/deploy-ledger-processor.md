@@ -366,3 +366,62 @@ Redeploy the previous good build: check out the prior commit (or a tag), rerun
 Steps 1–4. Because the asset is content-addressed, redeploying the old bootstrap
 reverts the function code. The frozen-gap replay is idempotent per source (candle
 writes are keyed by `(timestamp, asset_id, quote_asset_id, source)`).
+
+## Back from the box to this Lambda (task 0367, 1e)
+
+For after ingestion has moved to the service on ch-prod-01. By then no ledger
+file reaches the explorer's bucket and no doorbell comes, so the Lambda has a
+trigger of its own: the EventBridge rule
+`prices-production-ledger-processor-rollback`, one run a minute, **disabled**
+until you need it. The Lambda then reads the public lake, never the box.
+
+🔴 **The Lambda and the service must never run at once**: they race
+`prices.ingest_cursor`.
+
+1. Stop the service: soroban-block-explorer's `infra-hetzner/README.md`,
+   "Prices' processor on the box", **Remove**.
+2. Start the Lambda. Its SQS mapping stays disabled:
+
+   ```bash
+   aws events enable-rule --name prices-production-ledger-processor-rollback
+   ```
+
+3. Within two minutes its log has `doorbell processed`, with `end` growing from
+   run to run:
+
+   ```bash
+   aws logs tail /aws/lambda/prices-production-ledger-processor --since 5m --follow
+   ```
+
+What to expect while it runs this way:
+
+- **It catches up slowly.** A run reads at most 32 ledgers and stores whole
+  minutes. At 11 ledgers a minute that is two, so a gap closes in about its own
+  length. Computed, not measured.
+- **`prices-production-lake-fallback` fires** after about 15 minutes and stays on:
+  the lake is what the Lambda reads here.
+- **`prices-production-ingestion-stall` is the one to watch.** It covers a run that
+  fails, too. The DLQ alarms stay quiet, because the handler reports a failure to
+  SQS and here there is none.
+- **A deploy that changes the rule disables it again.** Check it after a Compute
+  deploy:
+
+  ```bash
+  aws events describe-rule --name prices-production-ledger-processor-rollback --query State --output text
+  ```
+
+If Galexie writes to the bucket again, enable the SQS mapping and disable the
+rule. Both on at once do no harm: one Lambda, reserved concurrency 1.
+
+**To the box again:**
+
+1. Disable the rule:
+
+   ```bash
+   aws events disable-rule --name prices-production-ledger-processor-rollback
+   ```
+
+2. Wait three minutes. A start already sent is dropped after one minute and a run
+   ends within one, so nothing of the Lambda is left. The explorer's role checks
+   only the SQS mapping, not this rule.
+3. Start the service, in the same explorer section, **Start**.
