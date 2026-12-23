@@ -3,6 +3,16 @@
 **Audience:** anyone deploying a new build of the live ledger processor to
 production. No prior context assumed. Follow the steps top to bottom.
 
+> **Since 2026-12-23 this Lambda is off**: production's processor is the service on
+> ch-prod-01 (task 0367), and the Lambda is its rollback. This runbook ships the
+> Lambda only. A new version of the service: `infra/README.md` § Releasing to
+> production. Turning the Lambda on:
+> [Back from the box](#back-from-the-box-to-this-lambda-task-0367-1e).
+>
+> 🔴 **While the Lambda is off, step 6 says nothing about it.** The service writes
+> the candles, so they keep coming even if the new build is broken. Step 5 shows only
+> that the new code is there. Whether it works shows only when the Lambda runs.
+
 ## What this does
 
 The live ledger processor is a Rust Lambda (`prices-production-ledger-processor`)
@@ -397,9 +407,11 @@ What to expect while it runs this way:
 
 - **It catches up slowly.** A run reads at most 32 ledgers and stores whole
   minutes. At 11 ledgers a minute that is two, so a gap closes in about its own
-  length. Computed, not measured.
-- **`prices-production-lake-fallback` fires** after about 15 minutes and stays on:
-  the lake is what the Lambda reads here.
+  length. Computed, not measured. Once at the tip it stays there: 12 ledgers a run,
+  9-23 s behind (2026-12-23).
+- **`prices-production-lake-fallback` fires** within about 15 minutes, 5 if the lake
+  was read shortly before, and stays on: the lake is what the Lambda reads here. It
+  clears about 20 minutes after the last read.
 - **`prices-production-ingestion-stall` is the one to watch.** It covers a run that
   fails, too. The DLQ alarms stay quiet, because the handler reports a failure to
   SQS and here there is none.

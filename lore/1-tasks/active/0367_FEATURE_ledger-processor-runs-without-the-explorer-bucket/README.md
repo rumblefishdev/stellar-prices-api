@@ -82,6 +82,12 @@ history:
     note: >
       1e, second part: the alarms `ingestion-stall` and `lake-fallback`, replayed
       on 14.8 days of production metrics. The old five stay until 1f.
+  - date: 2026-12-23
+    status: active
+    who: stkrolikiewicz
+    note: >
+      1e done: the service on ch-prod-01 is production's processor since 10:16 UTC.
+      The rollback was run once and undone. Next: 1f with 3b.
 ---
 
 # The ledger processor runs without the explorer's bucket
@@ -181,13 +187,14 @@ Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. With the schedule of
 - [x] **1c.** The box's keys can do `PutMetricData` on `Prices/Ingest` and
       nothing else. The policy is simulated, and the key was used from the box
       on 2026-12-22.
-- [ ] **1d.** The container runs by digest, with a memory limit counted in
+- [x] **1d.** The container runs by digest, with a memory limit counted in
       the box's budget, and reaches the store on its Docker network. Installed
-      on 2026-12-22, off (`notes/S-installed-on-the-box.md`); it runs from 1e on.
+      on 2026-12-22 (`notes/S-installed-on-the-box.md`), running since 2026-12-23.
 - [ ] **1e.** Every alarm that read Lambda or SQS metrics has a replacement
-      or a recorded reason to go; none fires or goes dark unnoticed.
-- [ ] **1e.** The rollback was run once: the schedule starts the Lambda, and
-      it keeps the tip from the lake.
+      or a recorded reason to go; none fires or goes dark unnoticed. Both new
+      alarms fired in the cutover, as they should; the old five go with 1f.
+- [x] **1e.** The rollback was run once: the schedule starts the Lambda, and
+      it keeps the tip from the lake (2026-12-23, § Step 1e).
 - [ ] **1f / 3b.** No template declares a `/platform/{env}/*` parameter;
       deployed before the explorer's 0696 removes its topic or the bucket.
 - [ ] ADR 0007 § Amendment (2026-12-15) updated: the bucket is no longer
@@ -403,3 +410,21 @@ Emerged:
    tests can run on paused time.
 3. **Never below 0**, as in the explorer's metric of the same name: a validator's
    clock can be a little ahead of ours.
+
+## Step 1e, as run (2026-12-23)
+
+In the explorer's window (its 0691). Times in UTC.
+
+- **The cutover.** Galexie stopped at 10:07:50. The SQS mapping was disabled at
+  10:11, with the queue empty. The service started at 10:16:31 on cursor 66145801
+  and was at the tip at 10:17:08, through the public lake, because Galexie's first
+  file came at 10:17:54. So 10 minutes without new candles.
+- **From the store:** no lake read after 10:22; the lag was 3-7 s.
+- **The rollback, by the runbook.** The service was removed on cursor 66146185 and
+  the rule enabled at 10:40:41. The Lambda ran 8 times by 10:47:49, 12 ledgers a
+  run, without an error, at a lag of 9-23 s and 18-21 lake reads a run. The rule was
+  disabled at 10:47:54 on cursor 66146281, and at 10:53:28 the service went on from
+  there. In the 25 minutes after that: a lag of 3-7 s and no lake read.
+- **Not tested:** how fast the Lambda closes a long gap. It started 1-2 minutes
+  behind.
+- **The alarms:** `notes/G-alarms-on-the-box.md` § In the cutover.
