@@ -16,7 +16,7 @@ who has worked on either.
 | --------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Prices-Cicd`                     | `stacks/cicd-stack.ts`          | The `stellar-prices-api-production-deploy` role that the deploy workflow assumes; imports the account's GitHub OIDC provider. Separate app (`src/bin/cicd.ts`), see [CI/CD role](#cicd-role) |
 | `Prices-production-Secrets`       | `stacks/secrets-stack.ts`       | **No secrets.** Publishes the three secret _names_ to SSM; the operator creates the values                                                                                                   |
-| `Prices-production-Compute`       | `stacks/compute-stack.ts`       | ledger-processor Lambda + its SQS queue/DLQ subscribed to the platform's ledger-events topic, S3 read on the ledger bucket, rollback rule (off), the api-handler Lambda, roles, log groups   |
+| `Prices-production-Compute`       | `stacks/compute-stack.ts`       | the api-handler Lambda, its role and log group, and the IAM user of the ledger processor's service on ch-prod-01                                                                             |
 | `Prices-production-ApiGateway`    | `stacks/api-gateway-stack.ts`   | REST API, usage plan + key, ACM certificate, custom domain and its records in your hosted zone. Depends on Compute                                                                           |
 | `Prices-production-EventBridge`   | `stacks/eventbridge-stack.ts`   | The scheduled workers and probes (enrichment, rollup sweep, oracle, supply, asset discovery, freshness probes) and their rules                                                               |
 | `Prices-production-Observability` | `stacks/observability-stack.ts` | ops-alarms SNS topic, optional Slack delivery through AWS Chatbot, alarms, dashboard. Depends on Compute                                                                                     |
@@ -306,19 +306,8 @@ Follow the platform's fresh-account runbook:
   5. Publish the server's IPv4 to SSM (`/soroban/production/ch-ip`) and
      deploy the platform's DNS stack.
 
-When the platform is up, the account holds the three parameters this app reads
-from it: the ledger bucket and its topic, which only the ledger-processor
-Lambda uses (task 0367 retires them with it). Its Compute stack publishes them:
-
-```bash
-aws ssm get-parameters-by-path --path /platform/production --query 'Parameters[].Name'
-# /platform/production/ledger-events-topic-arn
-# /platform/production/stellar-ledger-data-bucket-name
-# /platform/production/stellar-ledger-data-bucket-arn
-```
-
-The ClickHouse host and the network passphrase are seeded into our own
-namespace in step 5.
+No stack here reads a parameter of the platform's. The ClickHouse host is seeded
+into our own namespace in step 5.
 
 The platform also defines this app's ClickHouse users already: `prices_writer`,
 `prices_reader`, `prices_admin` and `dev_read`, in its
@@ -331,10 +320,10 @@ to create on the server except the certificate mapping in step 3.
 **Certificates.** In the platform checkout, issue one client certificate per
 AWS identity. The CN decides the ClickHouse user:
 
-| CN                            | ClickHouse user | Used by                          |
-| ----------------------------- | --------------- | -------------------------------- |
-| `prices-ingestion-production` | `prices_writer` | ledger-processor and the workers |
-| `prices-api-production`       | `prices_reader` | api-handler                      |
+| CN                            | ClickHouse user | Used by     |
+| ----------------------------- | --------------- | ----------- |
+| `prices-ingestion-production` | `prices_writer` | the workers |
+| `prices-api-production`       | `prices_reader` | api-handler |
 
 ```bash
 # [platform checkout]
@@ -412,28 +401,21 @@ portal's Discord application. Register the application and create it as in
 
 ### 5. SSM seeds
 
-Six parameters the stacks or the running Lambdas read, and which CDK
+Four parameters the stacks or the running Lambdas read, and which CDK
 deliberately never creates:
 
 ```bash
-# ClickHouse host behind the platform's mTLS proxy (CH_DOMAIN of every Lambda),
-# and the network passphrase (the ledger processor's). Our own copies, so a
-# deploy does not depend on the platform's /platform/* (task 0367). Once the
+# ClickHouse host behind the platform's mTLS proxy (CH_DOMAIN of every Lambda).
+# Our own copy, so a deploy does not depend on the platform's /platform/* (task
+# 0367). Once the
 # platform no longer publishes ch-domain, give the host its Caddy proxy serves.
 aws ssm put-parameter --type String --name /prices/production/ch-domain \
     --value "$(aws ssm get-parameter --name /platform/production/ch-domain --query Parameter.Value --output text)"
-aws ssm put-parameter --type String --name /prices/production/stellar-network-passphrase \
-    --value 'Public Global Stellar Network ; September 2015'
 
 # The ClickHouse server's IPv4, the only address the box's metrics user may
 # publish from (below). When it changes, overwrite this and deploy Compute.
 aws ssm put-parameter --type String --name /prices/production/box-ip \
     --value "$(aws ssm get-parameter --name /soroban/production/ch-ip --query Parameter.Value --output text)"
-
-# Ledger where live ingestion starts (a ledger sequence). The processor seeds its
-# durable cursor from it on the first cold start, then never reads it again.
-aws ssm put-parameter --type String --name /prices/production/ledger-processor/initial-cursor \
-    --value "$(curl -s https://horizon.stellar.org | jq .history_latest_ledger)"
 
 # API-key sign-up gate: the Discord guild a visitor must belong to, and the
 # minimum Discord account age. Values and reasoning: portal-oauth-deploy-prep.md §2a.
@@ -490,7 +472,19 @@ a first deploy runs from that branch too. Later releases go through
 
 ### 8. After the deploy
 
-1. **Portal cold start.** The api-handler reads the usage-plan id that
+1. **Live ingestion.** The ledger processor is a service on the ClickHouse
+   server, not a Lambda. It never seeds its cursor, so give it one, the ledger
+   to start after:
+
+   ```bash
+   ssh deploy@<clickhouse-server> "docker exec app-clickhouse-1 clickhouse-client -q \
+     \"INSERT INTO prices.ingest_cursor (id, ledger) VALUES ('ledger-processor', $(curl -s https://horizon.stellar.org | jq .history_latest_ledger))\""
+   ```
+
+   Then start it with the platform's Ansible role `ingestion` (its
+   `infra-hetzner/README.md`, "Prices' processor on the box").
+
+2. **Portal cold start.** The api-handler reads the usage-plan id that
    ApiGateway publishes, and ApiGateway deploys after Compute. So on a first
    deploy the handler's first cold start finds no id and closes the portal;
    `/v1` is unaffected. Check `curl -s https://<api-host>/api/config`. If it
@@ -498,10 +492,10 @@ a first deploy runs from that branch too. Later releases go through
    `aws lambda update-function-configuration --function-name prices-production-api-handler --description "recycle $(date -u +%FT%TZ)"`.
    The next deploy resets the description. The ordering is in
    `portal-oauth-deploy-prep.md` §7.
-2. **Portal bundle.** The portal is hosted by the platform's web
+3. **Portal bundle.** The portal is hosted by the platform's web
    distribution. `make -C infra sync-portal-explorer EXPLORER_PORTAL_BUCKET=<bucket> EXPLORER_DISTRIBUTION_ID=<id>`
    uploads it to `/api/` on that distribution.
-3. **`current_prices`.** Once the enrichment worker has run (hourly), apply
+4. **`current_prices`.** Once the enrichment worker has run (hourly), apply
    `packages/prices-clickhouse/schema/current.sql`. The file is a `DROP VIEW`
    plus a `CREATE`, which the HTTP port and `prices-clickhouse-init` cannot
    run as one, so feed it to `clickhouse-client` inside the server's
@@ -512,7 +506,7 @@ a first deploy runs from that branch too. Later releases go through
        < packages/prices-clickhouse/schema/current.sql
    ```
 
-4. **Verify.** Take a key from the API Gateway console (usage plan
+5. **Verify.** Take a key from the API Gateway console (usage plan
    `pricing-api-free-production`), or sign up through the portal:
 
    ```bash
@@ -522,7 +516,7 @@ a first deploy runs from that branch too. Later releases go through
 
    Freshness alarms can sit in ALARM until the first candles land.
 
-A fresh deployment serves prices from the ledger in `initial-cursor` onward.
+A fresh deployment serves prices from its first cursor onward.
 Loading history is a separate, days-long operation. See
 [`docs/runbooks/backfill-sdex.md`](../docs/runbooks/backfill-sdex.md) and
 [`docs/runbooks/continue-soroban-backfill.md`](../docs/runbooks/continue-soroban-backfill.md).
@@ -535,10 +529,8 @@ aws iam list-access-keys --user-name prices-production-ledger-processor-box
 make -C infra destroy-production
 make -C infra destroy-cicd        # only if you deployed it
 aws secretsmanager delete-secret --force-delete-without-recovery --secret-id <each of the three, and prices/{env}/x402/api-key>
-aws ssm delete-parameters --names /prices/production/ledger-processor/initial-cursor \
-    /prices/production/discord-guild-id /prices/production/min-account-age-minutes \
-    /prices/production/ch-domain /prices/production/stellar-network-passphrase \
-    /prices/production/box-ip
+aws ssm delete-parameters --names /prices/production/ch-domain /prices/production/box-ip \
+    /prices/production/discord-guild-id /prices/production/min-account-age-minutes
 # only if you seeded Slack delivery:
 aws ssm delete-parameters --names /prices/production/slack-workspace-id /prices/production/slack-channel-id
 ```
@@ -578,25 +570,19 @@ Both services deploy into the same AWS account, so the namespace split is
 enforced by IAM, not by account boundaries: the deploy role can `Get` both
 namespaces but `Put`/`Delete` only under `/prices/*`.
 
-### Inputs — `/platform/{env}/...` (the platform publishes, prices-api reads at deploy)
+### Inputs — `/platform/{env}/...`
 
-| Key                                               | Value                               |
-| ------------------------------------------------- | ----------------------------------- |
-| `/platform/{env}/ledger-events-topic-arn`         | SNS topic fed by new ledger files   |
-| `/platform/{env}/stellar-ledger-data-bucket-name` | ledger bucket (read-only IAM grant) |
-| `/platform/{env}/stellar-ledger-data-bucket-arn`  | same bucket, ARN form               |
+None since task 0367's step 1f. The roles may still read the namespace.
 
 ### Operator seeds — `/prices/{env}/...` (never created by CDK)
 
-| Key                                                    | Read by                                                |
-| ------------------------------------------------------ | ------------------------------------------------------ |
-| `/prices/{env}/ledger-processor/initial-cursor`        | Compute, at deploy (ledger-processor `INITIAL_CURSOR`) |
-| `/prices/{env}/ch-domain`                              | Compute and EventBridge, at deploy (`CH_DOMAIN`)       |
-| `/prices/{env}/stellar-network-passphrase`             | Compute, at deploy (`STELLAR_NETWORK_PASSPHRASE`)      |
-| `/prices/{env}/box-ip`                                 | Compute, at deploy (the box's metrics user)            |
-| `/prices/{env}/discord-guild-id`                       | api-handler, at runtime                                |
-| `/prices/{env}/min-account-age-minutes`                | api-handler, at runtime                                |
-| `/prices/{env}/slack-workspace-id`, `slack-channel-id` | Observability, at deploy (optional)                    |
+| Key                                                    | Read by                                          |
+| ------------------------------------------------------ | ------------------------------------------------ |
+| `/prices/{env}/ch-domain`                              | Compute and EventBridge, at deploy (`CH_DOMAIN`) |
+| `/prices/{env}/box-ip`                                 | Compute, at deploy (the box's metrics user)      |
+| `/prices/{env}/discord-guild-id`                       | api-handler, at runtime                          |
+| `/prices/{env}/min-account-age-minutes`                | api-handler, at runtime                          |
+| `/prices/{env}/slack-workspace-id`, `slack-channel-id` | Observability, at deploy (optional)              |
 
 ### Outputs — `/prices/{env}/...` (prices-api publishes)
 
@@ -742,7 +728,7 @@ Every prices-api Lambda follows a shared shape, captured in
 - **Baseline IAM:** Every role gets `secretsmanager:GetSecretValue`
   on the two mTLS material ARNs + `ssm:GetParameter` on both the
   `/platform/{env}/*` and `/prices/{env}/*` namespaces. Stack-
-  specific permissions (S3 read for the processor, etc.) are added
+  specific permissions are added
   via `role.addToPolicy(...)` in downstream tasks.
 - **Log group:** `/aws/lambda/prices-{env}-{lambdaName}`, retention
   one month, removal policy DESTROY.

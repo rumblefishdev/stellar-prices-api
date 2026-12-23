@@ -1548,8 +1548,8 @@ per-ledger detail behind it.
 
 ### 3.12 `prices.ingest_cursor` — Live ingestion cursor (task 0064)
 
-One row per consumer `id`, holding the last contiguous ledger the doorbell-cursor
-reconcile loop has processed.
+One row per consumer `id`, holding the last contiguous ledger the live
+processor's reconcile loop has processed.
 
 ```sql
 CREATE TABLE prices.ingest_cursor (
@@ -1797,7 +1797,6 @@ rule no longer exists.
 ### 6.2 EventBridge Scheduler Rules (DB-relevant)
 
 ```
-prices-ledger-processor:  SNS message  → Lambda "prices-ledger-processor"
 oracle-ingest:             rate(5 minutes)  → Lambda "oracle-worker"
 asset-discovery:           rate(1 hour)     → Lambda "discovery-worker"
 price-update:              rate(1 minute)   → Lambda "price-updater"

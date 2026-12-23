@@ -147,9 +147,9 @@ Query 2 prints `29` (each seeded SAC is a `credit` row of
 
 **When it takes effect.** Phase 3 reads `assets` at the start of every
 `events-backfill` run, so stage C sees the seed at once. The live processor sees
-it at its next cold start (`resumed cursor from ClickHouse` in
-`/aws/lambda/prices-production-ledger-processor` after the seed time). Until
-then a warm container can still mint one of the 29.
+it when it next loads its registries, every 2 h or at a restart (`registries
+loaded again` in `docker logs prices-ledger-processor-1` on ch-prod-01 after the
+seed time). Until then it can still mint one of the 29.
 
 **Seed rollback.** Only while no candle names a seeded id, i.e. before stage C
 writes any:
@@ -893,17 +893,16 @@ each SAC now resolves to one classic row.
 live processor skipped trades on a contract BE flags `is_sac` that no SAC event
 in the same transaction proved. Those trades have no candle. The WARN
 `skipped trades on is_sac contracts with no SAC proof (task 0242)` in
-`/aws/lambda/prices-production-ledger-processor` names the contracts. Check each
-as in §4c step 2. A real SAC: seed its classic as §3 did; the next cold start
-resolves it. The skipped minutes stay without those trades until a re-ingest of
+`docker logs prices-ledger-processor-1` on ch-prod-01 names the contracts. Check each
+as in §4c step 2. A real SAC: seed its classic as §3 did; the next load of the
+registries (every 2 h, or a restart) resolves it. The skipped minutes stay without those trades until a re-ingest of
 their month.
 
 **`prices-production-ledger-processor-sac-candidates-unavailable`** (live,
-after §6). A container cold-started without BE's `is_sac` set. The WARN
+after §6). The processor started without BE's `is_sac` set. The WARN
 `is_sac contract set unreadable` carries the error: usually the grant of §4e's
 pre-check, a renamed table or a BE migration. Ingest is running. Fix the read,
-then force a cold start (any configuration change of
-`prices-production-ledger-processor`, or wait for the container to recycle).
+then restart the container, or wait for its next load, every 2 h.
 Any SAC minted meanwhile shows in `SacContractIdentities`: treat it as below.
 
 **`prices-production-sac-contract-identities`** (after §6). A contract row of

@@ -24,7 +24,7 @@ If you only read one section, read
                  │  --mode sdex-only [1,activation)    │  │  (combined pass only)
                  └────────────────────────────────────┘  │
                  ┌─────────────────────────┐              ▼
- S3 doorbell ──► │ prices-ledger-processor  │─►┌──────────────────────────┐
+ Box store   ──► │ prices-ledger-processor  │─►┌──────────────────────────┐
  (live tip)      │   (live, both sources)   │  │ prices.price_ohlcv_1m    │
                  └─────────────────────────┘  │  ReplacingMergeTree(ver) │
                                                └──────────┬───────────────┘
@@ -45,16 +45,16 @@ seam section.
 
 ## Component summary
 
-| Component                 | Kind                           | Writes                                                                                                                                                                  | How it runs                                                                         | Built?       |
-| ------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------ |
-| `sdex-backfill`           | operator CLI                   | `price_ohlcv_1m` (`sdex` + AMM sources), `assets`, `asset_decimals`, `oracle_prices`, `backfill_progress`, `pool_registry`, `unresolved_pools`, `backfill_sdex_ledgers` | manual, `--mode`/`--start`/`--end`                                                  | ✅           |
-| `prices-ledger-processor` | Lambda / service / fixture CLI | `price_ohlcv_1m` (all sources), `oracle_prices`, `assets`, `asset_decimals`                                                                                             | SQS doorbell (prod), `serve` (the box, not in production yet) or `--cursor` (local) | ✅           |
-| `enrichment-worker`       | Lambda / CLI                   | `price_ohlcv_1m` (`_usd` cols)                                                                                                                                          | scheduled (prod) or CLI (local)                                                     | ✅ prototype |
-| `asset-discovery`         | scheduled Lambda               | `assets`, `asset_symbol`                                                                                                                                                | EventBridge `rate(1h)`                                                              | ✅           |
-| `oracle-worker`           | scheduled Lambda               | `oracle_prices`                                                                                                                                                         | EventBridge schedule                                                                | ✅           |
-| `supply-worker`           | scheduled Lambda               | `asset_supply`                                                                                                                                                          | EventBridge schedule                                                                | ✅           |
-| `cleanup-worker`          | scheduled Lambda               | TTL/partition maintenance                                                                                                                                               | EventBridge schedule                                                                | ✅           |
-| `prices-api`              | HTTP Lambda                    | reads only                                                                                                                                                              | API Gateway (prod) or `serve` bin (local)                                           | ✅           |
+| Component                 | Kind                  | Writes                                                                                                                                                                  | How it runs                                        | Built?       |
+| ------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------ |
+| `sdex-backfill`           | operator CLI          | `price_ohlcv_1m` (`sdex` + AMM sources), `assets`, `asset_decimals`, `oracle_prices`, `backfill_progress`, `pool_registry`, `unresolved_pools`, `backfill_sdex_ledgers` | manual, `--mode`/`--start`/`--end`                 | ✅           |
+| `prices-ledger-processor` | service / fixture CLI | `price_ohlcv_1m` (all sources), `oracle_prices`, `assets`, `asset_decimals`                                                                                             | `serve` on ch-prod-01 (prod) or `--cursor` (local) | ✅           |
+| `enrichment-worker`       | Lambda / CLI          | `price_ohlcv_1m` (`_usd` cols)                                                                                                                                          | scheduled (prod) or CLI (local)                    | ✅ prototype |
+| `asset-discovery`         | scheduled Lambda      | `assets`, `asset_symbol`                                                                                                                                                | EventBridge `rate(1h)`                             | ✅           |
+| `oracle-worker`           | scheduled Lambda      | `oracle_prices`                                                                                                                                                         | EventBridge schedule                               | ✅           |
+| `supply-worker`           | scheduled Lambda      | `asset_supply`                                                                                                                                                          | EventBridge schedule                               | ✅           |
+| `cleanup-worker`          | scheduled Lambda      | TTL/partition maintenance                                                                                                                                               | EventBridge schedule                               | ✅           |
+| `prices-api`              | HTTP Lambda           | reads only                                                                                                                                                              | API Gateway (prod) or `serve` bin (local)          | ✅           |
 
 ---
 
@@ -99,7 +99,7 @@ and flushes once, minutes are whole _within_ a single run. But a minute
 split across **two separate runs** is undercounted regardless of who runs
 them:
 
-- live invocation → next live invocation (every Lambda run boundary),
+- live run → next live run,
 - backfill partition → next backfill partition,
 - **backfill → live handoff** (the seam).
 
@@ -311,28 +311,16 @@ writes candles for **all** sources, plus oracle samples and newly-seen
 assets. Reconcile loop: read cursor → fetch next contiguous ledger → decode
 → bucket → write → **advance cursor last** (crash-safe, idempotent).
 
-**Production (Lambda, `--features lambda`):** driven by an SQS doorbell
-(`S3 ObjectCreated → SNS (BE) → prices-ingest-{env} SQS → handler`).
-`reservedConcurrency = 1` keeps runs serial (the ordering guarantee).
-Configured by env, not flags:
-
-| Env              | Default               | Meaning                                                                       |
-| ---------------- | --------------------- | ----------------------------------------------------------------------------- |
-| `BUCKET_NAME`    | required              | Galexie ledger bucket                                                         |
-| `INITIAL_CURSOR` | required (first boot) | Seed, read only while `prices.ingest_cursor` is empty; run starts at cursor+1 |
-| `MAX_ITERATIONS` | 16 (production: 32)   | Max contiguous ledgers per invocation                                         |
+**Production (service, `--features aws --bin serve`, task 0367):** one container
+on ch-prod-01, reading the box store with the public lake behind it. What it does
+on errors, its limits and its environment:
+[`prices-ledger-processor` README](../../packages/prices-ledger-processor/README.md#the-service-on-the-box-serve).
+Shipping a new version, and checking it:
+[`deploy-ledger-processor.md`](deploy-ledger-processor.md).
 
 The cursor is the row `ledger-processor` in `prices.ingest_cursor` (task 0064).
 
-**On the box (service, `--features aws --bin serve`, task 0367).** The same loop
-as a long-running process, reading the box store with the public lake behind it.
-**Not in production yet.** What it does on errors, its limits and its
-environment: [`prices-ledger-processor` README](../../packages/prices-ledger-processor/README.md#the-service-on-the-box-serve).
-Its image comes only from a release: job `box-image` of `deploy-production.yml`
-pushes it to GHCR after the deploy and prints the digest to pin in the run's
-summary.
-
-> ⚠️ **Never run it beside the Lambda.** Both write from the same cursor, and
+> ⚠️ **Never run a second one.** Both would write from the same cursor, and
 > nothing in the code stops the second one.
 
 **Local (fixture CLI, `prices-cli`):** runs against on-disk fixtures or a
@@ -407,7 +395,8 @@ and its `loadtest/` for the k6 harness.
 
 ## Verifying recovery after an ingest stall
 
-⚠️ **Never conclude an ingest stall is over from alarm state.** On 2026-08-13 the
+⚠️ **Never conclude an ingest stall is over from alarm state.** On 2026-08-13,
+when the processor was a Lambda behind an SQS queue, the
 lag alarm returned to **OK at 07:56** and that was true — the queue _was_ empty.
 It had emptied partly because messages were **given up on**, not processed: the
 oldest-message age eased (26,155 → 26,117 → 25,969 s) at exactly the rate the DLQ
@@ -435,13 +424,10 @@ GROUP BY h ORDER BY h;
 A missing or thin hour is a gap to backfill, whatever the alarms say. (A standing
 completeness signal is task 0203; until it lands this check is manual.)
 
-Three related traps, all recorded from the same incident:
+Two related traps, both recorded from the same incident:
 
-- **The DLQ depth is the honest measure of what was dropped** — and since task
-  0204 it escalates (`-dlq`, then `-dlq-10`, `-dlq-50`), so a single Slack line
-  no longer means a single message. Read the depth, not the message count.
-- **Check disk before redriving.** A full shared volume is what put 91 messages
-  there; redriving into a still-full disk just refills the DLQ.
+- **Check disk first.** A full shared volume is what stopped the writes. The
+  service tries again by itself, so it goes on as soon as there is room.
 - ⛔ **Do not enable the cleanup worker to reclaim space** while a repair or
   backfill campaign is running — it deletes that campaign's output as fast as it
   is written (task 0200).
@@ -456,7 +442,6 @@ Three related traps, all recorded from the same incident:
 | **0073** | Read-side `/backfill/status`: expose the data-window + fix `progress_pct` |
 | **0064** | Durable ClickHouse-backed cursor (replaces the `/tmp` stub)               |
 | **0065** | Periodic OHLCV re-aggregation — heals boundary/seam undercounts           |
-| **0066** | Ledger-processor `RustFunction` + lag metric (prod deploy)                |
 | **0067** | `assets` column clobber by concurrent writers                             |
 | **0070** | Production rollout — where live+backfill coordination gets nailed down    |
 

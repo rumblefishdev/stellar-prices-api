@@ -22,7 +22,7 @@ re-running replaces rather than duplicates. Safe to re-run any time.
   never print, echo, or commit it.**
 - **For the prod (Hetzner) write only:** the `prices_writer` mTLS bundle as three
   PEM files on the workstation — client cert, client key, CA cert (the same
-  writer credential the ledger-processor Lambda uses; fetch from Secrets Manager
+  writer credential the worker Lambdas use; fetch from Secrets Manager
   / the cert-issuance setup). For local runs, none of this is needed.
 
 ## Step 1 — dry run (no ClickHouse, always do this first)
@@ -300,8 +300,8 @@ all venue `comet`:
   row, idempotent under the table's `ReplacingMergeTree`.
 - asset-discovery neither adds nor removes it.
 
-Adding a pool = a reviewed commit to the list, then a ledger-processor deploy
-(its cold start picks the pool up), then a `--discover-pools` WRITE, all
+Adding a pool = a reviewed commit to the list, then a new ledger-processor on the box
+([runbook](deploy-ledger-processor.md); the list is compiled in), then a `--discover-pools` WRITE, all
 before any 0286 phase-3 month that needs the pool — `reingest_0286.py` refuses
 Comet months until the row exists (gate `0300 registry write`).
 
@@ -313,7 +313,6 @@ SELECT venue, count() FROM prices.pool_registry FINAL GROUP BY venue ORDER BY ve
 -- expected after:    aquarius 515, phoenix 20, soroswap 235
 ```
 
-The live processor reads the table only at cold start, so a warm container
-keeps pricing without the new rows until its next one. Any code or
-configuration deploy of the function forces it, which is why the task-0291
-order is discover first, deploy second.
+The live processor reads the table at its start and every 2 h, and keeps pricing
+without the new rows until then. To have them sooner, restart the container
+`prices-ledger-processor-1` on ch-prod-01.

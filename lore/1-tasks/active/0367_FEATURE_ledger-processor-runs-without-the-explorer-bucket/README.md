@@ -88,6 +88,12 @@ history:
     note: >
       1e done: the service on ch-prod-01 is production's processor since 10:16 UTC.
       The rollback was run once and undone. Next: 1f with 3b.
+  - date: 2026-12-23
+    status: active
+    who: stkrolikiewicz
+    note: >
+      1f and 3b built: the Lambda, its queue, topic subscription, rule and five
+      alarms are out of the code. Not deployed: the next release removes them.
 ---
 
 # The ledger processor runs without the explorer's bucket
@@ -192,13 +198,15 @@ Read `NoSuchBucket` as `Ok(None)`, so the lake is asked. With the schedule of
       on 2026-12-22 (`notes/S-installed-on-the-box.md`), running since 2026-12-23.
 - [ ] **1e.** Every alarm that read Lambda or SQS metrics has a replacement
       or a recorded reason to go; none fires or goes dark unnoticed. Both new
-      alarms fired in the cutover, as they should; the old five go with 1f.
+      alarms fired in the cutover, as they should; the old five go when 1f is
+      deployed.
 - [x] **1e.** The rollback was run once: the schedule starts the Lambda, and
       it keeps the tip from the lake (2026-12-23, § Step 1e).
 - [ ] **1f / 3b.** No template declares a `/platform/{env}/*` parameter;
       deployed before the explorer's 0696 removes its topic or the bucket.
-- [ ] ADR 0007 § Amendment (2026-12-15) updated: the bucket is no longer
-      needed.
+      Built 2026-12-23, checked on the synthesized templates; not deployed.
+- [x] ADR 0007 § Amendment (2026-12-15) updated: the bucket is no longer
+      needed (§ Amendment (2026-12-23)).
 - [x] The deploy path of the service is in our deploy docs
       (`infra/README.md` § Releasing to production).
 - [x] The explorer's 0696 says it waits for our 1f.
@@ -428,3 +436,48 @@ In the explorer's window (its 0691). Times in UTC.
 - **Not tested:** how fast the Lambda closes a long gap. It started 1-2 minutes
   behind.
 - **The alarms:** `notes/G-alarms-on-the-box.md` § In the cutover.
+
+## Step 1f and 3b, as built (2026-12-23)
+
+**Not deployed.** The next release after this merges deploys it.
+
+- **Compute loses** the function, its role, log group and async settings, the SQS
+  mapping, `prices-ingest-production` and its DLQ, the topic subscription, the
+  rollback rule and its permission, and five SSM reads: the three
+  `/platform/production/*`, `initial-cursor` and the network passphrase. The
+  api-handler and the box's metrics user do not change.
+- **Observability loses** `ledger-processor-lag`, `-errors`, `-dlq`, `-dlq-10` and
+  `-dlq-50`. The dashboard shows the lag and the lake reads where the queue, the DLQ
+  and the Lambda were. Six alarm texts no longer send the reader to the Lambda.
+- **The crate loses** `src/main.rs`, the features `lambda` and `aws-mtls`, and what
+  only they used. `serve` changes in comments only, so the image on the box needs no
+  update.
+- **Evidence:** all five templates synthesized before and after and compared by
+  resource: nothing else differs, and no template declares a `/platform/*` parameter.
+
+After the deploy, by hand: delete the seeds nothing reads any more,
+`/prices/production/ledger-processor/initial-cursor` and
+`/prices/production/stellar-network-passphrase`.
+
+### Design decisions
+
+From the plan: all of the above.
+
+Emerged:
+
+1. **The Lambda's logs go too.** Its log group has the removal policy DESTROY, as
+   every group of ours: 30 days, about 412 MB. What the cutover needs is in this
+   task.
+2. **After it there is no rollback to a Lambda.** What is left: the previous digest
+   on the box, and the public lake when the store fails. If the server is lost, so is
+   ClickHouse, and the Lambda could write nothing either.
+3. **The roles may still read `/platform/{env}/*`** (`lambda-baseline.ts`,
+   `cicd-stack.ts`). Harmless, and removing it would touch every worker's role and
+   the CI/CD stack, which is deployed by hand.
+4. **A new environment writes its first cursor by hand** (`infra/README.md` §8): only
+   the Lambda seeded one.
+5. **The runbook said two Lambdas decode ledgers.** `asset-discovery` has read none
+   since 0256; now only the processor does.
+6. **The explorer's playbook keeps working.** Its check of our SQS mapping asks AWS
+   for the mappings of a function; for one that does not exist the answer is an empty
+   list, not an error (checked 2026-12-23). Its docs still name our Lambda.

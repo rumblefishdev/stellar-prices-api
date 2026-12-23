@@ -1,232 +1,63 @@
-# Runbook — Deploy the live `prices-ledger-processor` Lambda
+# Runbook — Ship a new version of the live ledger processor
 
-**Audience:** anyone deploying a new build of the live ledger processor to
+**Audience:** anyone shipping a new build of the live ledger processor to
 production. No prior context assumed. Follow the steps top to bottom.
-
-> **Since 2026-12-23 this Lambda is off**: production's processor is the service on
-> ch-prod-01 (task 0367), and the Lambda is its rollback. This runbook ships the
-> Lambda only. A new version of the service: `infra/README.md` § Releasing to
-> production. Turning the Lambda on:
-> [Back from the box](#back-from-the-box-to-this-lambda-task-0367-1e).
->
-> 🔴 **While the Lambda is off, step 6 says nothing about it.** The service writes
-> the candles, so they keep coming even if the new build is broken. Step 5 shows only
-> that the new code is there. Whether it works shows only when the Lambda runs.
 
 ## What this does
 
-The live ledger processor is a Rust Lambda (`prices-production-ledger-processor`)
-that consumes BE's S3-ledger doorbell over SQS, decodes each ledger, extracts
-SDEX/AMM/oracle trades, and writes candles to the Hetzner ClickHouse over mTLS.
-This runbook ships a **new build** of that Lambda.
+The processor is one container on ch-prod-01, `prices-ledger-processor-1`
+(binary `serve`, task 0367). It reads ledger files from the box store
+(versitygw), or from SDF's public lake when the store has none, and writes
+candles to ClickHouse on the same box. What it does on errors, its limits and
+its environment: the
+[crate's README](../../packages/prices-ledger-processor/README.md#the-service-on-the-box-serve).
 
-Two things you must understand up front:
+🔴 **A release does not update it.** `deploy-production.yml` builds the image
+and pushes it to GHCR; the box goes on running the digest pinned in
+soroban-block-explorer, `infra-hetzner/docker-compose.prices.yml`. A new version
+ships in two repositories: a release here, then a pull request and a playbook
+run there.
 
-1. **CI never deploys.** `.github/workflows/ci.yml` only _builds and verifies_ the
-   Lambda bootstraps. Deploying is a **manual CDK** operation you run from your
-   machine.
-2. **CDK packages a pre-built binary.** The ComputeStack consumes
-   `target/lambda/prices-ledger-processor/bootstrap` via `Code.fromAsset` — it
-   does **not** compile Rust at synth time. So whatever bootstrap is sitting in
-   that path is exactly what ships. Until task 0141 that made a skipped build a
-   **silent redeploy of the old binary** (it happened, 2026-08-03). Now
-   `make deploy-production-compute` and `make deploy-production-eventbridge`
-   depend on `make build-lambdas`, which builds every Lambda the CDK app
-   references and refuses any bootstrap that is not a distinct aarch64 ELF. A raw
-   `npx cdk … deploy` has no such guard — deploy through `make`.
-
-### ⚠️ This runbook covers ONE of the two Lambdas that decode ledger XDR
-
-Exactly **two** deployed Lambdas call `decode_object`, and they sit in
-**different stacks**:
-
-| Lambda                               | stack                           | deploy target                        |
-| ------------------------------------ | ------------------------------- | ------------------------------------ |
-| `prices-production-ledger-processor` | `Prices-production-Compute`     | `make deploy-production-compute`     |
-| `prices-production-asset-discovery`  | `Prices-production-EventBridge` | `make deploy-production-eventbridge` |
-
-`oracle-worker` depends on `stellar-xdr` but never decodes a ledger, so it is
-out of scope for a decode change.
-
-🔴 **A protocol / XDR bump is not shipped until BOTH are deployed.** Task 0277
-discovered `asset-discovery` missing from its own scope and would have left it
-on the previous `stellar-xdr`. If what you are shipping touches decode, plan
-both deploys before you start. The steps below apply unchanged to the
-EventBridge stack — substitute the build and the deploy target:
-
-```bash
-cd infra && make deploy-production-eventbridge   # builds the Lambdas first
-```
-
-> First shipped this way in task 0066 (RustFunction adoption is a later
-> follow-up). The proto27 unfreeze (tasks 0091 → 0094) is the motivating case:
-> the xdr-27 decode fix (PR #104) only reaches the running Lambda once deployed
-> via this runbook.
-
-## Prerequisites
-
-- The build you intend to ship is released: merged into `deploy/production`
-  by a release PR. A merge there deploys every stack through
-  `deploy-production.yml`, so this runbook is for a hand deploy of that tip
-  only. The make targets refuse any other checkout (task 0343, see
-  [Deploying by hand](../../infra/README.md#deploying-by-hand)).
-- `/prices/production/ch-domain`, `/prices/production/stellar-network-passphrase`
-  and `/prices/production/box-ip` exist. Created once, by hand, before the first release that reads them
-  (task 0367): commands in [SSM seeds](../../infra/README.md#5-ssm-seeds).
-  Without them the deploy fails when CloudFormation creates the change set.
-  Preflight checks them.
-- `export AWS_PROFILE=soroban-admin` — the shared account profile.
-- `export AWS_REGION=eu-central-1`.
-- Node per the repo `.nvmrc`.
-- `cargo-lambda` installed (`pip3 install cargo-lambda`).
-- mTLS cert/key already present in Secrets Manager (steady-state — no secret
-  provisioning needed for a routine code deploy; see
-  [`../../infra/README.md`](../../infra/README.md) "Uploading the real mTLS PEMs"
-  only if rotating).
-
----
+🔴 **Never run a second one.** Two processors race the cursor in
+`prices.ingest_cursor`.
 
 ## Steps
 
-### 0. Preflight
+### 1. Release
+
+[Releasing to production](../../infra/README.md#releasing-to-production). The
+summary of the run's job `box-image` prints the image's digest.
+
+Before a release that changes the decode, check that it can read mainnet's
+ledgers ([below](#protocol-version-lag--the-standing-check)):
 
 ```bash
-cd <repo-root>
-
-export AWS_PROFILE=soroban-admin
-export AWS_REGION=eu-central-1
-
-git fetch origin && git checkout --detach origin/deploy/production
-git log --oneline -1                       # confirm the build you intend to ship
-
-aws sts get-caller-identity --query '[Account,Arn]' --output text
-aws ssm get-parameters --names /prices/production/ch-domain \
-    /prices/production/stellar-network-passphrase \
-    /prices/production/box-ip --query InvalidParameters   # []
-command -v cargo-lambda >/dev/null || pip3 install cargo-lambda
-
-npm run xdr:verify-protocol-gap          # are we behind mainnet's protocol?
+npm run xdr:verify-protocol-gap
 ```
 
-That last line is the protocol-lag guard (task 0098). It is cheap, it needs no
-AWS credentials, and it answers a question this runbook cannot otherwise see:
-whether the binary you are about to ship can decode the ledgers it will be
-handed. See [Protocol-version lag](#protocol-version-lag--the-standing-check)
-below for what its three answers mean.
+### 2. Pin the digest and run the playbook
 
-### 1. Build the ARM64 bootstraps **with the new code**
+In soroban-block-explorer, by pull request, put the digest into
+`infra-hetzner/docker-compose.prices.yml`. Then run its Ansible role
+`ingestion`:
+[`infra-hetzner/README.md`](https://github.com/rumblefishdev/soroban-block-explorer/blob/develop/infra-hetzner/README.md),
+"Prices' processor on the box", **While it runs here**. The container finishes
+its run before it stops, 70 s at most, and the new one goes on from the cursor.
+
+### 3. Check that the new version runs
 
 ```bash
-cd infra && make build-lambdas
+ssh -i ~/.ssh/sorban-prod_ed25519 deploy@168.119.73.161 \
+  'docker inspect -f "{{.Config.Image}} {{.State.StartedAt}}" prices-ledger-processor-1 &&
+   docker logs --since 5m prices-ledger-processor-1 2>&1 | grep -E "starting|resumed cursor|ERROR"'
 ```
 
-This is the same script CI runs (`tools/scripts/build-lambda-assets.sh`): one
-`cargo lambda build --release --arm64 --features lambda -p …` over every asset
-the CDK app references, the list derived from the CDK source. Do not hand-type
-the cargo command instead — `--features lambda` is mandatory (each bin is
-`required-features = ["lambda"]`, so a build without it silently skips the bin
-and produces no bootstrap), and a single-crate build resolves cargo features
-differently from the group build, so it can yield a different binary from the one
-CI verified.
+The image is the new digest. The log has `starting`, then `resumed cursor from
+ClickHouse`, and no `ERROR`.
 
-Step 4 runs this again by itself; doing it here first is what makes the diff in
-step 3 a diff of the artifacts that will ship — step 3 uses a raw `npx cdk diff`,
-which builds nothing (`make diff-production` does, but see step 3 for why not).
+### 4. Confirm ingestion is healthy (the real success signal)
 
-Needs `cargo-lambda` and `zig` (everywhere except native ARM Linux). On macOS
-it also needs bash ≥ 4, GNU coreutils and a raised open-file limit, set up as
-in [`infra/README.md`](../../infra/README.md) §1 Prerequisites. 🔴 Use the toolchain CI
-pins (`.github/workflows/ci.yml`: rustc 1.97.1, cargo-lambda 1.9.1) — rustc ≥
-1.98 fails every aarch64 link under zig with `unsupported linker arg`. That
-failure is loud; it cannot ship anything.
-
-### 2. Confirm the artifacts are correct
-
-The build ends by verifying every bootstrap and printing one line per asset:
-
-```
-<sha256>  prices-ledger-processor  14134024 bytes
-…
-verified 11 Lambda bootstrap(s)
-```
-
-It exits non-zero, naming the asset, if a bootstrap is missing, is not an ELF
-(the 10-byte `#!/bin/sh` stubs found on 2026-08-12), is not aarch64, or is
-byte-identical to another asset's. Freshness is not something to eyeball from an
-mtime: cargo decided what needed rebuilding.
-
-### 3. Preview the change (read-only, safe)
-
-🔴 **Do NOT use `make diff-production`.** It runs `cdk diff` with **no stack
-filter** (`infra/Makefile:42`), so it prints every stack in the app and a routine
-code deploy looks alarming. Diff the stack you are actually deploying, **by
-name**:
-
-```bash
-cd infra
-npx cdk --app "node dist/bin/production.js" diff Prices-production-Compute \
-  --method=template --strict
-```
-
-- `--method=template` compares templates only — **no changeset is created**, so
-  this is a pure read against the account.
-- 🔴 **`--strict` is mandatory.** Without it CDK hides changes behind
-  _"Omitted N changes … likely mangled non-ASCII"_. Those have been harmless
-  before (repairs to mangled `—` / `→` / `§` inside rule and alarm
-  descriptions), but **you cannot tell cosmetic from functional without
-  looking**, and the omission message will not tell you which you have.
-
-⚠️ **`cdk` runs `dist/`, not `src/`.** If you edited a stack, run
-`npx nx build infra` first or you will diff the _previous_ version of your own
-change. The `make` targets do this for you via `build-production`; the raw
-`npx cdk` command above does not.
-
-Expect **only** the ComputeStack Lambda code asset (a new code hash /
-`AssetParameters…S3Key`) to change. If the diff proposes IAM, SQS, env-var, or
-other-stack edits you did not intend → **stop and investigate** before deploying.
-
-⚠️ **A dirty-looking asset hash is not always a real change.** A Lambda rebuilt
-in a group build can hash differently with no code change between, via cargo
-feature unification. Verify the _running_ binary's `CodeSha256` (step 5) rather
-than trusting the diff alone.
-
-### 4. Deploy (scoped to ComputeStack)
-
-```bash
-# still in infra/
-make deploy-production-compute
-```
-
-`deploy-production-compute` builds the Lambdas, then deploys only the
-ComputeStack — every per-stack target passes `--exclusively`, so no dependency
-stack rides along (before task 0141 none did, and `deploy-production-apigateway`
-would have deployed Compute as a side effect). `make
-deploy-production` deploys _all_ stacks — avoid it unless you intend a full-app
-deploy.
-
-🔴 Do **not** export `LEDGER_PROCESSOR_ASSET_DIR` (or any other `*_ASSET_DIR`)
-to deploy a build from elsewhere. CDK would package that directory while the
-build and its checks ran on `target/lambda/`; `make build-lambdas` refuses to
-run with one set, and so with `CARGO_TARGET_DIR` pointing outside the repo, for
-the same reason — what is verified must be what ships. A change spanning Compute
-**and** ApiGateway (a new route and its handler) needs
-`deploy-production-compute` first, then `deploy-production-apigateway`: neither
-target deploys the other any more.
-
-### 5. Verify the new code is live
-
-```bash
-aws lambda get-function-configuration \
-  --function-name prices-production-ledger-processor \
-  --query '[LastModified,Runtime,Architectures[0],CodeSha256]' --output text
-```
-
-`LastModified` should be seconds ago; `Architectures[0]` = `arm64`.
-
-### 6. Confirm ingestion is healthy (the real success signal)
-
-The candle frontier must advance. Re-run the freshness query and watch
-`latest_candle` climb toward now:
+`latest_candle` must climb toward now:
 
 ```bash
 ssh -i ~/.ssh/sorban-prod_ed25519 deploy@168.119.73.161 \
@@ -235,28 +66,29 @@ ssh -i ~/.ssh/sorban-prod_ed25519 deploy@168.119.73.161 \
      FROM prices.price_ohlcv_1m GROUP BY source ORDER BY source\""
 ```
 
-`price_ohlcv_1m` has **no ledger column** — freshness is measured by candle
-`timestamp`. Source column is `source` (`sdex` / `aquarius` / `phoenix`).
+`sdex` is 1-2 minutes behind when all is well: a minute is written once a ledger
+of the next one is read. The other sources trade less often, so theirs can be
+older.
 
-If the frontier stays flat after a few minutes, inspect the Lambda:
+Two alarms watch it from here: `prices-production-ingestion-stall` (the lag is
+over 60 s, or nothing is sent) and `prices-production-lake-fallback` (the box
+store is not being read).
 
-```bash
-aws logs tail /aws/lambda/prices-production-ledger-processor --since 10m --follow
-```
+## Rollback
 
-and check the DLQ depth (`prices-ingest-dlq-production`).
+Pin the previous digest and run the playbook again (step 2). The service goes on
+from the same cursor, and rows it writes twice replace each other
+(`ReplacingMergeTree(version)`).
 
----
+There is no second place to run it: the Lambda it replaced was removed with step
+1f of task 0367. A store or a Galexie that fails needs none, because the
+processor reads the public lake by itself. If ch-prod-01 is lost, so is
+ClickHouse: restore the box first (the explorer's
+[`docs/backups.md`](https://github.com/rumblefishdev/soroban-block-explorer/blob/develop/docs/backups.md)),
+then start the service. It reads what is missing from the lake.
 
-## After the deploy — not part of this runbook
-
-Step 6 only covers **forward** re-ingestion via the SQS doorbell. If the
-processor was frozen (e.g. the proto27 stall), the historical gap between the
-last-written candle and the current tip needs a **replay** for each live source,
-plus a DLQ drain if anything dead-lettered. That replay is a separate operation —
-see the ingestion operator guide
-[`running-ingestion-components.md`](running-ingestion-components.md) and, for the
-proto27 case specifically, task 0094.
+If the bad version wrote wrong candles, their range needs a replay:
+[`running-ingestion-components.md`](running-ingestion-components.md).
 
 ## Protocol-version lag — the standing check
 
@@ -268,16 +100,14 @@ matters.
 Usually. Protocol 29 changed apply rules and no XDR, so `stellar-xdr` 28 kept
 decoding and no 29 crate was published (task 0325). It still stalled us for 14
 hours, through BE's Galexie, whose captive core must match every protocol. After
-any vote, read the candle frontier (the `latest_candle` query in step 6)
+any vote, read the candle frontier (the `latest_candle` query in step 4)
 whatever the protocol check says.
 
 That is not hypothetical. Protocol 27 "Zipper" froze the live candle frontier
-at ledger `~63,384,067` for **six days**. Throughout, the SQS queue drained
-normally and both it and the DLQ were empty (nothing to redrive), the Lambda
-logged zero parse, XDR, panic or ClickHouse errors, and the doorbell-lag alarm
-stayed green because it watches queue age and the queue was healthy. The pass
-drained its messages and wrote no candles. It was found by reading
-`max(timestamp)` out of `price_ohlcv_1m` by hand.
+at ledger `~63,384,067` for **six days**. The processor, then a Lambda behind a
+queue, logged no error, and the only lag alarm watched the queue, which drained
+normally. It was found by reading `max(timestamp)` out of `price_ohlcv_1m` by
+hand.
 
 ### The check
 
@@ -304,8 +134,8 @@ This is the check's one real limit, and it is the same trap as
 [task 0141](../../lore/1-tasks/archive/) — merging a fix is not shipping one.
 Task 0091 merged the proto27 bump on 2026-07-14 and **production stayed frozen**
 until 0094 deployed the binary days later. A green protocol check means the
-source is correct; only steps 2 and 5 of this runbook establish that the
-running Lambda is.
+source is correct; only step 3 of this runbook establishes that the running
+service is.
 
 The deployed half is covered from the other side, by the
 `prices-production-rollup-freshness-1m` alarm, which measures **data** rather
@@ -327,7 +157,7 @@ re-pin to their merge rev.
 | ----------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
 | `ci.yml`, job `XDR protocol lag`          | advisory | a PR opened while already BEHIND. Ungated by path filters — the condition produces no diff on our side            |
 | `xdr-protocol-watch.yml`, daily 06:17 UTC | strict   | **mainnet moving while nothing in the repo changes** — the proto27 case, and the reason this is on a clock at all |
-| this runbook, step 0                      | advisory | shipping a binary that cannot decode current ledgers                                                              |
+| this runbook, step 1                      | advisory | shipping a binary that cannot decode current ledgers                                                              |
 
 ### How a failure reaches a person
 
@@ -369,71 +199,3 @@ All three routes are closed, recorded so they are not re-attempted:
 Routing through Chatbot properly would mean a CloudWatch metric published by
 something holding AWS credentials — an OIDC role, or a scheduled Lambda beside
 the existing probes — plus a CDK change and a deploy. That is its own task.
-
-## Rollback
-
-Redeploy the previous good build: check out the prior commit (or a tag), rerun
-Steps 1–4. Because the asset is content-addressed, redeploying the old bootstrap
-reverts the function code. The frozen-gap replay is idempotent per source (candle
-writes are keyed by `(timestamp, asset_id, quote_asset_id, source)`).
-
-## Back from the box to this Lambda (task 0367, 1e)
-
-For after ingestion has moved to the service on ch-prod-01. By then no ledger
-file reaches the explorer's bucket and no doorbell comes, so the Lambda has a
-trigger of its own: the EventBridge rule
-`prices-production-ledger-processor-rollback`, one run a minute, **disabled**
-until you need it. The Lambda then reads the public lake, never the box.
-
-🔴 **The Lambda and the service must never run at once**: they race
-`prices.ingest_cursor`.
-
-1. Stop the service: soroban-block-explorer's `infra-hetzner/README.md`,
-   "Prices' processor on the box", **Remove**.
-2. Start the Lambda. Its SQS mapping stays disabled:
-
-   ```bash
-   aws events enable-rule --name prices-production-ledger-processor-rollback
-   ```
-
-3. Within two minutes its log has `doorbell processed`, with `end` growing from
-   run to run:
-
-   ```bash
-   aws logs tail /aws/lambda/prices-production-ledger-processor --since 5m --follow
-   ```
-
-What to expect while it runs this way:
-
-- **It catches up slowly.** A run reads at most 32 ledgers and stores whole
-  minutes. At 11 ledgers a minute that is two, so a gap closes in about its own
-  length. Computed, not measured. Once at the tip it stays there: 12 ledgers a run,
-  9-23 s behind (2026-12-23).
-- **`prices-production-lake-fallback` fires** within about 15 minutes, 5 if the lake
-  was read shortly before, and stays on: the lake is what the Lambda reads here. It
-  clears about 20 minutes after the last read.
-- **`prices-production-ingestion-stall` is the one to watch.** It covers a run that
-  fails, too. The DLQ alarms stay quiet, because the handler reports a failure to
-  SQS and here there is none.
-- **A deploy that changes the rule disables it again.** Check it after a Compute
-  deploy:
-
-  ```bash
-  aws events describe-rule --name prices-production-ledger-processor-rollback --query State --output text
-  ```
-
-If Galexie writes to the bucket again, enable the SQS mapping and disable the
-rule. Both on at once do no harm: one Lambda, reserved concurrency 1.
-
-**To the box again:**
-
-1. Disable the rule:
-
-   ```bash
-   aws events disable-rule --name prices-production-ledger-processor-rollback
-   ```
-
-2. Wait three minutes. A start already sent is dropped after one minute and a run
-   ends within one, so nothing of the Lambda is left. The explorer's role checks
-   only the SQS mapping, not this rule.
-3. Start the service, in the same explorer section, **Start**.

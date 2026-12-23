@@ -77,6 +77,13 @@ history:
       Amended (tasks 0364, 0365, 0366): replay reads the public lake where BE's
       bucket lacks a file; the bucket itself is still needed (task 0367). See
       § Amendment (2026-12-15).
+  - date: 2026-12-23
+    status: accepted
+    who: stkrolikiewicz
+    note: >
+      Amended (task 0367): the ledger processor is a service on the ClickHouse
+      server, not a Lambda, and needs no bucket, topic or queue. See § Amendment
+      (2026-12-23).
 ---
 
 # ADR 0007: Live data sink on shared Hetzner ClickHouse, not Prices-owned RDS Postgres
@@ -366,7 +373,26 @@ holds the run.
 The processor still needs the bucket itself. Its runs are triggered by the
 bucket's PutObject events (SNS → the `prices-ingest` queue), and a deleted
 bucket answers `NoSuchBucket`, which fails a run before the lake is asked.
-Before BE removes the bucket, both must change (task 0367).
+Before BE removes the bucket, both must change (task 0367). _Both did: §
+Amendment (2026-12-23)._
+
+## Amendment (2026-12-23) — the ledger processor runs beside ClickHouse
+
+Since 2026-12-23, 10:16 UTC, the ledger processor is a service on ch-prod-01
+(task 0367), not a Lambda. It reads ledger files from the store on that server
+that Galexie now writes to, and from the public lake what the store lacks. It
+writes to ClickHouse over plain HTTP on the server's own network. So for this one
+writer §3.2's fan-out (bucket → SNS → our queue → Lambda), §3.5's mTLS and the
+round trip AWS → Hetzner no longer apply. They stand for the scheduled Lambdas and
+the API.
+
+The bucket is no longer needed: nothing of ours reads it, its topic, or a
+`/platform/{env}/*` parameter once 0367's step 1f is deployed.
+
+What it costs: ingestion now stops with that server. It is ClickHouse's server, so
+nothing could be written then before either; after a restore the processor
+resumes from its cursor. The Lambda, which could have been turned back on, is gone
+with 1f.
 
 ## References
 
