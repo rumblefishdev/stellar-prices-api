@@ -5,7 +5,7 @@
 //! ClickHouse sits on Hetzner behind mTLS and streams no metrics of its own, and
 //! the runtime identities hold no grant on `system.*` — so the write path is
 //! measured where we already stand in it: at the candle-INSERT call sites in
-//! [`crate::reconcile`]. One invocation makes 1+N INSERTs (SDEX plus one per AMM
+//! [`crate::reconcile`]. One run makes 1+N INSERTs (SDEX plus one per AMM
 //! source), and every one of those timings is published as a RAW value.
 //!
 //! Raw values, not a StatisticSet: CloudWatch cannot compute a percentile from
@@ -22,9 +22,9 @@
 //! ([`write_latency_metrics`]) is a pure function compiled in every build, so it
 //! is unit-testable without the AWS SDK, while the actual [`publish`] is gated
 //! behind the `aws` feature (it pulls `aws-sdk-cloudwatch`) and the default
-//! build / prototype CLI never links it. Publish is best-effort: the Lambda logs
-//! a warning rather than failing the invocation, and it runs only after the
-//! cursor commit, so a CloudWatch outage can never redeliver a doorbell.
+//! build / prototype CLI never links it. Publish is best-effort: `serve` logs
+//! a warning and goes on, and it runs only after the cursor commit, so a
+//! CloudWatch outage costs no ledger.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -32,8 +32,8 @@ use crate::object_fetcher::LakeRun;
 use crate::reconcile::RunStats;
 
 /// CloudWatch namespace for the ingest metrics. Matches the
-/// `cloudwatch:namespace` condition on the ledger-processor role's
-/// `PutMetricData` grant (`infra/src/lib/stacks/compute-stack.ts`) — a mismatch
+/// `cloudwatch:namespace` condition on the `PutMetricData` grant of the box's
+/// metrics user (`infra/src/lib/ingest-metrics.ts`) — a mismatch
 /// makes every publish fail with AccessDenied and nothing fails loudly.
 pub const METRIC_NAMESPACE: &str = "Prices/Ingest";
 
@@ -46,15 +46,14 @@ pub const CH_WRITE_LATENCY: &str = "ClickHouseWriteLatencyMs";
 /// a PARTIAL minute to keep the cursor moving.
 ///
 /// ⚠️ **This is the one path where the hold-back re-creates the very data loss it
-/// exists to prevent**, and nothing else can see it happen: the doorbell is
-/// consumed successfully, the queue drains, no error is raised and the candle it
-/// writes looks entirely plausible. Without this datapoint the only trace is a
+/// exists to prevent**, and nothing else can see it happen: no error is
+/// raised and the candle it writes looks entirely plausible. Without this datapoint the only trace is a
 /// WARN line nobody is watching.
 ///
 /// Emitted ONLY when it fires (never as a 0), so the alarm on it is
 /// `>= 1` with `treatMissingData: NOT_BREACHING` and a normal run adds nothing
-/// to the wire. Firing means `maxIterations` is now below the chain's
-/// ledgers-per-minute rate — raise `ledgerProcessor.maxIterations`.
+/// to the wire. Firing means `MAX_ITERATIONS` is now below the chain's
+/// ledgers-per-minute rate — raise it in `serve.rs`.
 pub const FORCED_PARTIAL_FLUSH: &str = "ForcedPartialFlushes";
 
 /// Trades a reconcile run dropped because they came from a contract shaped like
@@ -78,9 +77,9 @@ pub const UNREGISTERED_POOL_EVENTS: &str = "UnregisteredPoolEvents";
 /// asset in the same transaction, a shape the resolver does not cover.
 pub const SAC_UNPROVEN_SKIPPED: &str = "SacUnprovenSkipped";
 
-/// One per run of a container whose cold start could not read BE's `is_sac`
-/// set (task 0242). Such a container mints an unproven SAC as a `Contract`
-/// identity instead of skipping it, until its next cold start.
+/// One per run while the last load of the registries could not read BE's `is_sac`
+/// set (task 0242). Such a run mints an unproven SAC as a `Contract` identity
+/// instead of skipping it, until a later load reads the set.
 ///
 /// Emitted ONLY while the set is missing, so the alarm on it is `>= 1` over
 /// `NOT_BREACHING`.
@@ -90,10 +89,10 @@ pub const SAC_CANDIDATES_UNAVAILABLE: &str = "SacCandidatesUnavailable";
 /// usable `decimals()`. Emitted ONLY when non-zero, like
 /// [`UNREGISTERED_POOL_EVENTS`].
 pub const TRADES_MISSING_DECIMALS: &str = "TradesMissingDecimals";
-/// Ledger files a reconcile run read from SDF's public data lake because BE's
-/// bucket had none (task 0366). Emitted ONLY when non-zero. Near the chain tip
+/// Ledger files a reconcile run read from SDF's public data lake because the box
+/// store had none (task 0366). Emitted ONLY when non-zero. Near the chain tip
 /// an occasional 1 is normal (SDF's file landed before ours); a steady stream
-/// means BE's bucket is not getting files, or a restored `prices` is refilling.
+/// means the store is not getting files, or a restored `prices` is refilling.
 /// It counts reads, not ledgers: each run re-reads the minute the previous one
 /// held back (task 0282), so in a refill each run counts again up to a minute
 /// of files the run before it counted.
@@ -102,16 +101,14 @@ pub const LAKE_FALLBACK_READS: &str = "LakeFallbackReads";
 /// only for a run whose cursor did not move. Emitted ONLY when non-zero; no
 /// alarm. Behind the tip, a steady stream means a refill is stuck on the lake.
 /// At the tip, where runs hold by design until the minute turns, it means only
-/// that the lake is down: harmless to the candles while BE's bucket has the
+/// that the lake is down: harmless to the candles while the store has the
 /// files, though a lake that hangs rather than refuses adds up to 6 s to every
 /// run. `RollupLagSeconds` tells the two apart.
 pub const LAKE_GAPS: &str = "LakeGaps";
 /// Now, minus the close time of the newest ledger read by the last run that
 /// succeeded (task 0367). A run that fails does not move it, so a processor that
 /// keeps failing shows as a growing lag. Unlike the counts above it is sent while
-/// healthy too: the alarm planned on it takes missing data for a stall.
-///
-/// The Lambda sends it with [`run_lag_metric`], `serve` from its loop.
+/// healthy too: the alarm on it, `ingestion-stall`, takes missing data for a stall.
 pub const INGESTION_LAG: &str = "IngestionLagSeconds";
 
 /// `PutMetricData` accepts at most 150 entries in a datum's `Values` array, so
@@ -173,7 +170,7 @@ pub struct Metric {
 ///
 /// Samples are chunked at [`MAX_VALUES_PER_DATUM`]; the chunks are datums of the
 /// same metric inside the same publish call, so the "one `PutMetricData` per
-/// invocation" property holds for any realistic run.
+/// run" property holds for any realistic run.
 pub fn write_latency_metrics(latency: Option<WriteLatency>) -> Vec<Metric> {
     match latency {
         Some(l) if !l.samples_ms.is_empty() => l
@@ -288,8 +285,7 @@ pub fn sac_candidates_unavailable_metrics(unavailable: bool) -> Vec<Metric> {
     }]
 }
 
-/// Every datapoint of one successful run, for one [`publish`]. Shared by the
-/// Lambda and `serve` (task 0367), so both feed the same alarms.
+/// Every datapoint of one successful run but the lag, for one [`publish`].
 pub fn run_metrics(stats: &RunStats, lake: &LakeRun, sac_candidates_loaded: bool) -> Vec<Metric> {
     // Task 0125 — the candle-write latency.
     let mut m = write_latency_metrics(stats.ch_write.clone());
@@ -335,16 +331,6 @@ pub fn ingestion_lag_metric(seconds: f64) -> Metric {
         unit: Unit::Seconds,
         values: vec![seconds],
     }
-}
-
-/// The Lambda's lag datapoint (task 0367): only for a run that wrote candles,
-/// about once a minute, whose [`publish`] goes out anyway.
-pub fn run_lag_metric(stats: &RunStats, now: SystemTime) -> Option<Metric> {
-    stats.ch_write.as_ref()?;
-    Some(ingestion_lag_metric(lag_seconds(
-        stats.newest_close_time?,
-        now,
-    )))
 }
 
 /// The CloudWatch client for [`publish`], bounded on purpose: the publish is
@@ -478,26 +464,6 @@ mod tests {
         assert_eq!(m.len(), 1);
         assert_eq!(m[0].name, LAKE_GAPS);
         assert_eq!(m[0].values, vec![3.0]);
-    }
-
-    /// Task 0367: from the newest ledger read, not from the cursor.
-    #[test]
-    fn the_lambdas_lag_goes_out_only_with_a_run_that_wrote_candles() {
-        let now = UNIX_EPOCH + std::time::Duration::from_millis(1_000_004_500);
-        let held = RunStats {
-            newest_close_time: Some(1_000_000),
-            ..Default::default()
-        };
-        assert_eq!(run_lag_metric(&held, now), None, "no candle written");
-
-        let wrote = RunStats {
-            ch_write: Some(WriteLatency::default()),
-            ..held
-        };
-        let m = run_lag_metric(&wrote, now).unwrap();
-        assert_eq!(m.name, "IngestionLagSeconds");
-        assert_eq!(m.unit, Unit::Seconds);
-        assert_eq!(m.values, vec![4.5]);
     }
 
     #[test]

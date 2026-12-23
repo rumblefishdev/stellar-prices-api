@@ -196,16 +196,15 @@ jobs:
 
           **What this is.** The pinned \`stellar-xdr\` major tracks the Stellar
           protocol version. When mainnet advances past it the ledger-processor
-          hits an XDR decode wall — and that failure is silent: the SQS queue
-          drains normally, the DLQ stays empty, the Lambda logs no errors, and
-          the doorbell-lag alarm watches queue age, which stays healthy. That
-          is how protocol 27 froze the live candle frontier for six days.
+          hits an XDR decode wall and writes no candles. That is how protocol 27
+          froze the live candle frontier for six days, with no error logged.
 
           **What to do.** Bump \`stellar-xdr\`. BE must bump \`xdr-parser\`
           first, because \`prices-ingest-core/src/decode.rs\` takes
           \`LedgerCloseMeta\` across that crate boundary (the protocol 28 bump
           was task 0277). Check the crate's XDR commit, not only its version
-          number. Guide: \`docs/runbooks/xdr-protocol-watch.md\`.
+          number. A release alone does not update the processor. Guide:
+          \`docs/runbooks/xdr-protocol-watch.md\`.
 
           Opened and maintained automatically by \`.github/workflows/xdr-protocol-watch.yml\`
           (lore tasks 0098, 0319). It closes itself when the check passes. Last run:

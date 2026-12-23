@@ -3,7 +3,7 @@
 //! This crate owns the *tested* decode → extract → canonicalise → bucket →
 //! write pipeline that was first written for the SDEX historical backfill
 //! (`sdex-backfill`) and is now reused verbatim by the live **Prices Ledger
-//! Processor Lambda** (`prices-ledger-processor`, task 0038). Both writers go
+//! Processor** (`prices-ledger-processor`, task 0038). Both writers go
 //! through the same modules so live and backfill produce **identical**
 //! `prices.price_ohlcv_1m` rows (same identities, from which ClickHouse
 //! derives the `asset_id`s, same SAC→classic collapse, same preferred-quote

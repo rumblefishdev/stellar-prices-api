@@ -1,6 +1,6 @@
 //! Local fixture runner for the Prices Ledger Processor (task 0038).
 //!
-//! Drives the *same* reconcile loop the Lambda runs, but against local-disk
+//! Drives the *same* reconcile loop `serve` runs, but against local-disk
 //! fixtures and a local (plaintext) ClickHouse — no AWS, no mTLS. Use it to
 //! exercise the full decode → extract → bucket → write pipeline end-to-end:
 //!
@@ -83,10 +83,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         let sink = ClickHouseSink::plaintext(&args.clickhouse_url);
         sink.preflight().await?;
-        // `load_registry`, not the Lambda's `load_ingest_registry`, by design: a
+        // `load_registry`, not `serve`'s `load_ingest_registry`, by design: a
         // local ClickHouse has no BE `default.soroban_contracts`, so this registry
         // has no `is_sac` candidates and still mints an unproven SAC as a
-        // `Contract` identity (task 0242 D2 applies to the Lambda only).
+        // `Contract` identity (task 0242 D2 applies to `serve` only).
         let registry = sink.load_registry().await?;
         let pool_registry = sink.load_pool_registry().await?;
         let reconciler = Reconciler::new(fetcher, cursor, sink, registry, pool_registry);

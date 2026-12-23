@@ -184,26 +184,23 @@ fn holds_contract(assets: &AssetRegistry, addr: &str) -> bool {
         .any(|a| *a == AssetIdentity::Contract(addr.to_string()))
 }
 
-/// `main.rs` and `bin/serve.rs` need AWS, so no test runs them. Their cold
-/// start must build the registry through `load_ingest_registry`: a plain
+/// `bin/serve.rs` needs AWS, so no test runs it. Its start must build the
+/// registry through `load_ingest_registry`: a plain
 /// `load_registry` leaves the candidate set empty, and every unproven SAC would
 /// mint a `Contract` identity again with all other tests green.
 #[test]
-fn every_live_cold_start_arms_the_sac_candidates() {
-    let main = include_str!("../src/main.rs");
+fn the_live_start_arms_the_sac_candidates() {
     let serve = include_str!("../src/bin/serve.rs");
-    assert!(main.contains("sink.load_ingest_registry()"));
     assert!(serve.contains("sink.load_cold_start()"));
-    for (name, source) in [("main", main), ("serve", serve)] {
-        assert!(
-            !source.contains(".load_registry()"),
-            "{name}: a registry without candidates"
-        );
-    }
+    assert!(
+        !serve.contains(".load_registry()"),
+        "a registry without candidates"
+    );
     let sink = include_str!("../src/sink/mod.rs");
     assert!(sink.contains("tokio::join!(self.load_ingest_registry(), self.load_pool_registry())"));
     assert!(sink.contains("Ok(arm_sac_candidates(registry?, sac_contracts))"));
-    assert!(main.contains("run_metrics(&stats, &lake_run, sac_candidates_loaded)"));
+    let run = include_str!("../src/serve.rs");
+    assert!(run.contains("run_metrics(&stats, lake_run, sac_candidates_loaded)"));
     assert!(include_str!("../src/metrics.rs").contains("sac_candidates_unavailable_metrics(!sac_"));
 }
 

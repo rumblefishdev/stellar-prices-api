@@ -1,10 +1,11 @@
 //! Prices Ledger Processor — live ingestion of Stellar ledgers into
 //! `prices.price_ohlcv_1m` (task 0038).
 //!
-//! Shape mirrors BE's production indexer: an SQS **doorbell** triggers a
-//! **doorbell-cursor reconcile loop** ([`reconcile`]) that walks contiguous
-//! ledgers from S3, decodes + extracts + buckets them, writes OHLCV candles to
-//! the shared Hetzner ClickHouse over mTLS, and advances its cursor last.
+//! A long-running service on the box ([`serve`], `bin/serve.rs`, task 0367) runs
+//! the **reconcile loop** ([`reconcile`]), which walks contiguous ledgers from
+//! the store, decodes + extracts + buckets them, writes OHLCV candles to
+//! ClickHouse, and advances its cursor last. Until 2026-12-23 a Lambda ran the
+//! same loop.
 //!
 //! The decode → extract → canonicalise → bucket → write pipeline is **not**
 //! reimplemented here: it is `prices_ingest_core`, the same tested code the SDEX
@@ -13,10 +14,9 @@
 //! only the *transport* seams:
 //! - [`object_fetcher`] — local-disk (fixtures/tests) vs S3 (`aws` feature).
 //! - [`cursor`] — the ledger-sequence checkpoint.
-//! - [`sink`] — the ClickHouse writer (plaintext local vs `aws-mtls` remote).
+//! - [`sink`] — the ClickHouse writer.
 //! - [`metrics`] — the `ClickHouseWriteLatencyMs` emission (task 0125).
-//! - [`serve`] — the loop that replaces the doorbell in a long-running service
-//!   (`bin/serve.rs`, task 0367).
+//! - [`serve`] — the service's loop around the reconcile.
 //! - [`galexie_key`] — key derivation. Retry/backoff is shared via
 //!   `prices_ingest_core::retry_with_backoff`; log redaction lives at the error
 //!   source in `prices_ingest_core::safe_log`.

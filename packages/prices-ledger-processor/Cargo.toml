@@ -3,22 +3,14 @@ name = "prices-ledger-processor"
 version = "0.1.0"
 edition = "2024"
 license.workspace = true
-description = "Prices Ledger Processor — live S3/SNS-doorbell ingestion into prices.price_ohlcv_1m over mTLS (task 0038)"
+description = "Prices Ledger Processor — live ingestion of Galexie ledger files into prices.price_ohlcv_1m (tasks 0038, 0367)"
 
 [lib]
 name = "prices_ledger_processor"
 path = "src/lib.rs"
 
-# The SQS-doorbell Lambda entrypoint. Behind `lambda` so a default `cargo build`
-# stays lean (no lambda_runtime / aws-sdk-s3 / rustls mTLS stack); build it with
-# `cargo build -p prices-ledger-processor --features lambda` (→ `cargo lambda` for
-# the provided.al2023 ZIP, ADR 0006).
-[[bin]]
-name = "prices-ledger-processor"
-path = "src/main.rs"
-required-features = ["lambda"]
-
-# The same reconcile as a long-running service on the box (task 0367).
+# The live processor: a long-running service on ch-prod-01 (task 0367). Behind
+# `aws` so a default `cargo build` stays lean. The `Dockerfile` builds it.
 [[bin]]
 name = "serve"
 path = "src/bin/serve.rs"
@@ -32,12 +24,8 @@ path = "src/bin/cli.rs"
 
 [features]
 default = []
-# Remote ClickHouse over mTLS via the task-0052 prices-clickhouse::mtls client.
-aws-mtls = ["prices-clickhouse/aws-mtls"]
-# S3 object fetch and the CloudWatch publish: what `serve` and the Lambda share.
+# S3 object fetch and the CloudWatch publish, for `serve`.
 aws = ["dep:aws-sdk-s3", "dep:aws-config", "dep:aws-sdk-cloudwatch"]
-# Full Lambda: SQS doorbell runtime + `aws` + the mTLS sink.
-lambda = ["aws", "aws-mtls", "dep:lambda_runtime", "dep:aws_lambda_events"]
 
 [dependencies]
 prices-ingest-core = { path = "../prices-ingest-core" }
@@ -54,8 +42,6 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
-lambda_runtime = { workspace = true, optional = true }
-aws_lambda_events = { workspace = true, optional = true }
 aws-sdk-s3 = { workspace = true, optional = true }
 aws-config = { workspace = true, optional = true }
 aws-sdk-cloudwatch = { workspace = true, optional = true }
