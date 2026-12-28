@@ -68,8 +68,8 @@ use crate::state::AppState;
 /// `/settle` and a second `/settle` after `settlement_pending` can together
 /// pass API Gateway's 29 s: the buyer then gets `504` while the payment may
 /// land, and the same payment cannot fetch the answer again. A settlement
-/// takes about 6 s, so this is the slow tail, accepted on testnet only
-/// (task 0356's decision 13); pubnet waits for one deadline (the task's Future Work).
+/// takes about 6 s, so this is the slow tail, accepted on both networks: the
+/// buyer loses the price of one request (task 0375).
 const FACILITATOR_TIMEOUT: Duration = Duration::from_secs(25);
 /// The most assets one sandbox batch may ask for.
 const SANDBOX_BATCH: usize = 5;

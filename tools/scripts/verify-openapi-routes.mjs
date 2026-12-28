@@ -192,11 +192,11 @@ const PORTAL_API_PREFIX = '/api/';
  *
  * Mapped as a greedy `{proxy+}` like the portal's (`X402_RESOURCE_PATH` in
  * `infra/src/lib/stacks/api-gateway-stack.ts`), so there is nothing to compare
- * a document against, and the document does not describe them yet: while they
- * sell a testnet sandbox, a buyer reads their terms from the `402` and from the
- * facilitator's catalog. One-sided on purpose: a `/x402/` path that does
- * appear in the document is compared like any other and fails as unmapped,
- * which is the reminder to map the routes one by one and drop this skip.
+ * a document against, and the document does not describe them yet: a buyer reads
+ * their terms from the `402` and from the facilitator's catalog. One-sided on
+ * purpose: a `/x402/` path that does appear in the document is compared like
+ * any other and fails as unmapped, which is the reminder to map the routes one
+ * by one and drop this skip.
  */
 const X402_PREFIX = '/x402/';
 

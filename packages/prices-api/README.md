@@ -43,7 +43,7 @@ turned into a `4xx`, and so never charged for.
 | Variable               | Default                                    | Meaning                                                                  |
 | ---------------------- | ------------------------------------------ | ------------------------------------------------------------------------ |
 | `X402_PAY_TO`          | unset: no paid routes                      | the Stellar account that is paid; the service holds no key for it        |
-| `X402_NETWORK`         | `stellar:testnet`                          | the network the USDC is paid on; on testnet the routes sell a sandbox    |
+| `X402_NETWORK`         | `stellar:testnet`                          | the network the USDC is paid on; production: pubnet; on testnet the routes sell a sandbox |
 | `X402_FACILITATOR_URL` | `https://x402-facilitator.sorobanscan.com` | asked on the first paid-route request, never at cold start               |
 | `X402_API_KEY`         | unset: no key is sent                      | the facilitator's API key, sent with a payment; a secret, not set by CDK |
 | `X402_PRICE_USD`       | `0.001`                                    | one `price` request                                                      |
