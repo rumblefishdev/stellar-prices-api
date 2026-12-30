@@ -36,13 +36,9 @@ sell only a sandbox. This task moves the payments to mainnet, where the routes s
 **Current state:** merged in #480 on 2026-12-28 and not released yet. On 2026-12-30 production still
 asks for testnet USDC. The next release of this API, whatever else it carries, starts the sale on
 mainnet, to the account testnet paid: one key serves both networks. That account exists on mainnet
-with a USDC trustline since 2026-12-22. Before that release:
-
-- the facilitator's alarms and channels for mainnet should be ready. Its five channels are in use
-  since 2026-12-23 (stellar-x402 0195), so payments no longer wait in line for one;
-- mainnet's facilitator has to know the API key this API already sends, and its owner has to be on
-  the `basic` plan there. On `free` the sales stop after 1,000 payments a month, which one buyer can
-  use up for 1 USDC.
+with a USDC trustline since 2026-12-22. The facilitator is ready for it since 2026-12-23: it settles
+through five channels (stellar-x402 0195), and mainnet's registry knows this API's key, on the `basic`
+plan, 10,000 payments a month.
 
 ## Context
 
