@@ -2181,6 +2181,86 @@ async fn a_backfill_into_an_exhausted_month_reopens_it() {
     );
 }
 
+/// A month whose candles nothing can price is re-opened by every re-check
+/// (task 0376). That is routine, so the re-check logs no warning. The sweep that
+/// tries to price them and prices none still warns.
+#[tokio::test]
+#[ignore = "requires ClickHouse — run via tools/scripts/ignored-tests.sh (CI runs it)"]
+async fn a_recheck_of_an_unpriceable_month_logs_no_warning() {
+    use enrichment_worker::frontier::{HistoricalSweepConfig, run_historical_sweep};
+
+    let db = "it_enrich_frontier_unpriceable";
+    let client = setup_scratch(db).await;
+    client
+        .query(&assets_insert(db, &ASSETS))
+        .execute()
+        .await
+        .unwrap();
+
+    // 2021-01-15, quoted in XLM before XLM has a USD price.
+    let jan = 1_610_712_000u32;
+    client
+        .query(&format!(
+            "INSERT INTO {db}.price_ohlcv_1m \
+             (timestamp, asset_id, quote_asset_id, source, open, high, low, close, \
+              volume_base, volume_quote, volume_quote_usd, close_usd, vwap, trade_count, version) VALUES \
+             ({jan},{FOO}, {XLM}, 'phoenix', 7,7,7,7, 1,7,0,0,7,1,1)"
+        ))
+        .execute()
+        .await
+        .unwrap();
+
+    let client_for_sweep = Client::default().with_url(ch_url()).with_database(db);
+    let sweep_cfg = |max_rechecks: u32| HistoricalSweepConfig {
+        base: cfg(db),
+        live_start_month: 202607,
+        max_months: 1,
+        deadline: None,
+        recheck_after_secs: 0,
+        max_rechecks,
+    };
+
+    let log = tempfile::NamedTempFile::new().unwrap();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(std::sync::Arc::new(log.reopen().unwrap()))
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    run_historical_sweep(&client_for_sweep, &sweep_cfg(0))
+        .await
+        .unwrap();
+    let sweep_log = std::fs::read_to_string(log.path()).unwrap();
+    assert_eq!(
+        frontier_state(&client, db, 202101).await.as_deref(),
+        Some("exhausted")
+    );
+    assert!(
+        sweep_log.contains("enriched 0 rows despite a non-empty backlog"),
+        "a pass that tried and priced nothing still warns: {sweep_log}"
+    );
+
+    let rechecked = run_historical_sweep(&client_for_sweep, &sweep_cfg(1))
+        .await
+        .unwrap();
+    let full_log = std::fs::read_to_string(log.path()).unwrap();
+    let recheck_log = &full_log[sweep_log.len()..];
+    assert_eq!(rechecked.months_reopened, 1);
+    assert_eq!(
+        frontier_state(&client, db, 202101).await.as_deref(),
+        Some("pending"),
+        "the month is still re-opened"
+    );
+    assert!(
+        recheck_log.contains("still has candles without a USD value"),
+        "the re-opening is logged: {recheck_log}"
+    );
+    assert!(
+        !recheck_log.contains("WARN"),
+        "a re-check is routine: {recheck_log}"
+    );
+}
+
 // ---- task 0268: the external tier ---------------------------------------
 
 /// Seed one `method = 'external'` row for canonical USDC into a scratch

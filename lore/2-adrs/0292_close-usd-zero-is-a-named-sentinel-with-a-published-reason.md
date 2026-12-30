@@ -204,6 +204,8 @@ Invariants, and the mechanism that confirms each:
   task spawned from it). This ADR decides them; it does not ship them.
 - Frontier oscillation on floor months (`Exhausted → Pending` every recheck,
   with a misleading "gained work" warning) — accepted as noise until measured.
+  Measured in 0376: 274 re-openings in two weeks, and no candle priced. The
+  warning is gone; the oscillation stays.
 
 ## Alternatives considered
 

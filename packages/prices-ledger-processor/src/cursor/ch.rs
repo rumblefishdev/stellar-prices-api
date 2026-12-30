@@ -52,10 +52,13 @@ impl Cursor for ClickHouseCursor {
             .client
             .query("SELECT ledger FROM prices.ingest_cursor FINAL WHERE id = ?")
             .bind(&self.id)
-            .fetch_optional::<u64>()
+            .fetch_all::<u64>()
             .await
             .map_err(|e| CursorError::Read(e.to_string()))?;
-        stored.ok_or(CursorError::Empty)
+        // `fetch_all`, for at most one row: `fetch_optional` closes the connection
+        // before ClickHouse ends the response, and ClickHouse logs a "Broken pipe"
+        // error (task 0376).
+        stored.into_iter().next().ok_or(CursorError::Empty)
     }
 
     async fn write(&self, value: u64) -> Result<(), CursorError> {

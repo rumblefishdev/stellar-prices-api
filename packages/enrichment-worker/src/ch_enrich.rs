@@ -2425,7 +2425,8 @@ impl ChEnrichmentPass {
         // prices.assets — both leave every candidate at zero. In a healthy system
         // one of the two tiers always makes a dent, so this is warn-worthy (a
         // monitoring signal), not the routine info the per-tier drains emit.
-        if candidates_before > 0 && rows_enriched == 0 {
+        // A pass with no batches only counts, so its zero says nothing.
+        if self.effective_max_batches() > 0 && candidates_before > 0 && rows_enriched == 0 {
             warn!(
                 candidates = candidates_before,
                 "enrichment pass enriched 0 rows despite a non-empty backlog — \
