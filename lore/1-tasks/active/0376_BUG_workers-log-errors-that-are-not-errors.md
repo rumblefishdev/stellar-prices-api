@@ -4,7 +4,7 @@ title: "BUG: the ledger processor and the enrichment worker log errors that are 
 type: BUG
 status: active
 assignee: karolkow
-related_adr: []
+related_adr: ["0292"]
 related_tasks: ["0064", "0367"]
 tags: ["observability", "clickhouse", "effort-small", "priority-low"]
 links: []
@@ -58,7 +58,8 @@ each one also warned "enriched 0 rows despite a non-empty backlog".
 ## Implementation
 
 1. The cursor reads the response to its end (`fetch_all`). A failed query is still `Read`, no row is
-   still `Empty`.
+   still `Empty`. A response cut after the row was read as a value; now it is `Read`, and
+   the run is tried again.
 2. The log of a re-opened month is `info` and says that the month still has candles without a USD
    value. The month is still re-opened: a reference price can appear later.
 3. A pass that may do no work no longer warns that it priced nothing. A pass that tried still warns.
