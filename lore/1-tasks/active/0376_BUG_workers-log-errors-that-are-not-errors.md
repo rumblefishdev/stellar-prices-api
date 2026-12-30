@@ -15,6 +15,12 @@ history:
     note: >
       Raised from a review of the alarms and logs of 2026-12-24 to 2026-12-28. Two sources of
       noise, no wrong data in either.
+  - date: 2026-12-30
+    status: active
+    who: karolkow
+    note: >
+      The cause of the month's warning was not a new reference price: the month never changed. The log
+      now says so, and a second false warning from the same re-check is gone.
 ---
 
 # The ledger processor and the enrichment worker log errors that are not errors
@@ -22,42 +28,82 @@ history:
 ## Summary
 
 Two places fill the logs with problems that do not exist: the ledger processor leaves about
-11,500 broken pipe errors a day in ClickHouse's log, and the enrichment worker warns about a
-"re-opened" month although nothing is wrong. A real error is hard to see among them. The data is
+11,500 broken pipe errors a day in ClickHouse's log, and the enrichment worker warns that an old
+month "gained work" although nothing changed. A real error is hard to see among them. The data is
 correct in both cases.
 
 ## Status: Active
 
-**Current state:** not started.
+**Current state:** in review. The count after the release is still to be recorded.
 
 ## Context
 
 **1. Broken pipe in ClickHouse's log.** `ClickHouseCursor::read`
-(`packages/prices-ledger-processor/src/cursor/ch.rs`) reads the cursor with
-`fetch_optional::<u64>()`. It stops at the first row and leaves the rest of the response unread,
-so ClickHouse writes to a closed connection and logs the error. Measured: about 11,500 a day.
+(`packages/prices-ledger-processor/src/cursor/ch.rs`) read the cursor with `fetch_optional`, which
+closes the connection once it has the row. ClickHouse sends the end of the response separately, so
+it sometimes writes to a closed connection and logs the error. Measured on production, 2026-12-27:
+11,475 of the 11,746 broken pipe errors came from this query, which ran 17,571 times. The other
+errors came from the explorer's queries. They started with the move to the box (0367): 189 on
+2026-12-22, 11,772 on 2026-12-24.
 
-**2. The "re-opening an exhausted month" warning.** The re-check loop in
-`packages/enrichment-worker/src/frontier.rs` calls `warn!` when a finished month has candidates
-again: 104 times from 2026-12-24 to 2026-12-28. This is normal: a new reference price makes old
-candles priceable.
+**2. The "gained work" warning.** A month is marked `exhausted` also when candles stay in it that
+nothing can price. A week later the re-check in `packages/enrichment-worker/src/frontier.rs` finds
+those same candles, re-opens the month and said that it "gained work". Measured from 2026-12-14 to
+2026-12-28: 274 re-openings, and in the 144 with an earlier count to compare the number of candles was
+the same. None of the sweeps in that time priced a candle.
 
-## Implementation Plan
+**3. A second warning from the same re-check.** The re-check counts and prices nothing by design, yet
+each one also warned "enriched 0 rows despite a non-empty backlog".
 
-1. Read the cursor's response to its end (`fetch_all`, at most one row with `FINAL`). Keep the two
-   outcomes apart, as today: a failed query is `Read`, no row is `Empty`.
-2. Lower the log's level for a re-opened month. Keep the re-opening itself: without it those
-   candles stay without a USD value.
+## Implementation
+
+1. The cursor reads the response to its end (`fetch_all`). A failed query is still `Read`, no row is
+   still `Empty`.
+2. The log of a re-opened month is `info` and says that the month still has candles without a USD
+   value. The month is still re-opened: a reference price can appear later.
+3. A pass that may do no work no longer warns that it priced nothing. A pass that tried still warns.
 
 ## Acceptance Criteria
 
-- [ ] The cursor's read leaves no broken pipe error in ClickHouse's log, shown on a local
+- [x] The cursor's read leaves no broken pipe error in ClickHouse's log, shown on a local
       ClickHouse before and after
-- [ ] A missing row still gives `Empty` and a failed query still gives `Read`
-- [ ] A re-opened month is still re-opened and counted, and no longer logs a warning
+- [x] A missing row still gives `Empty` and a failed query still gives `Read`
+- [x] A re-opened month is still re-opened and counted, and no longer logs a warning
 - [ ] After the release, the daily count of broken pipe errors is recorded here
+
+## The count after the release
+
+Read-only, on production's ClickHouse, for a full day after the release. Before the change it gave
+11,475 for the cursor's query (2026-12-27); the target is 0.
+
+```sql
+SELECT q.user, count() AS errors, any(q.query) AS query
+FROM system.query_log AS q
+WHERE q.event_date = yesterday() AND q.type != 'QueryStart'
+  AND q.query_id IN (
+    SELECT query_id FROM system.text_log
+    WHERE event_date = yesterday() AND level <= 'Error' AND message LIKE '%Broken pipe%')
+GROUP BY q.user, q.normalized_query_hash
+ORDER BY errors DESC
+```
+
+## Design Decisions
+
+### From Plan
+
+1. **Read to the end with `fetch_all`**: `clickhouse` 0.15 also stops after the first row, so an
+   upgrade does not help.
+
+### Emerged
+
+2. **The log says what is true, not only at a lower level**: the plan kept the text, but the month did
+   not gain work.
+3. **No comparison with the stored count**: it would show a backfill into an old month at once, for one
+   more rule in the code. The count is in the log line.
+4. **The re-check's second warning goes too**: it is false every time.
 
 ## Notes
 
-- #483 (task 0367) also changes `cursor/ch.rs`. Agree the order with its author before the merge.
-- Other `fetch_optional` calls in the workspace are out of scope unless the log shows them too.
+- #483 (task 0367) also changes `cursor/ch.rs`, in other lines. A trial merge had no conflict.
+- The warnings of a sweep that tried an old month and priced nothing stay: they are true.
+- Other `fetch_optional` and `fetch_one` calls stay: production's log shows none of them.
