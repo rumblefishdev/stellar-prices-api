@@ -109,10 +109,9 @@ pub struct SweepSummary {
     pub deadline_hit: bool,
     /// Stale `exhausted` months re-confirmed against the data this run.
     pub months_rechecked: u32,
-    /// Of those, how many had gained work and were re-opened to `pending`.
-    /// Non-zero means something wrote into a partition the sweep had finished —
-    /// a backfill, or a newly-priceable reference. Worth an eyebrow, not an
-    /// alarm: it is the drift correction doing its job.
+    /// Of those, how many still had candidates and were re-opened to `pending`.
+    /// Mostly months whose candles nothing can price yet: each is tried again on
+    /// every re-check. A backfill into a finished month counts here too.
     pub months_reopened: u32,
 }
 
@@ -469,12 +468,11 @@ pub async fn run_historical_sweep(
             frontier.record(month, FrontierState::Exhausted, 0).await?;
         } else {
             summary.months_reopened += 1;
-            warn!(
+            info!(
                 month,
                 candidates = stats.candidates_before,
-                "historical sweep: re-opening an exhausted month — it gained work \
-                 since it was last confirmed (a backfill wrote here, or a new \
-                 reference made these candles priceable)"
+                "historical sweep: re-opening an exhausted month — it still has \
+                 candles without a USD value, so the next sweep tries them again"
             );
             frontier
                 .record(month, FrontierState::Pending, stats.candidates_before)
