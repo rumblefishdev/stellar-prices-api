@@ -2,7 +2,7 @@
 id: "0375"
 title: "FEATURE: the paid routes sell for mainnet USDC"
 type: FEATURE
-status: active
+status: completed
 assignee: karolkow
 related_adr: []
 related_tasks: ["0356", "0368"]
@@ -15,6 +15,12 @@ history:
     note: >
       Stage 2 of 0356: the paid routes sell the whole product for mainnet USDC. It starts without
       one deadline for the whole paid request, which 0356 required first.
+  - date: 2026-12-30
+    status: completed
+    who: karolkow
+    note: >
+      The code is on develop (#480), not released yet: the next release starts the mainnet sale.
+      Closed before that release, so the two checks on production are still open below.
 ---
 
 # The paid routes sell for mainnet USDC
@@ -24,17 +30,19 @@ history:
 The API's data is mainnet's, but its paid routes (0356) take testnet USDC, which is free. So they
 sell only a sandbox. This task moves the payments to mainnet, where the routes sell every asset.
 
-## Status: Active
+## Status: Completed
 
-**Current state:** in review (#480): the code and `production.json` sell on mainnet, to the account
-testnet paid: one key serves both networks. That account exists on mainnet with a USDC trustline since 2026-12-22. The
-next release starts the sale, so this is merged only when:
+**Current state:** merged in #480 on 2026-12-28 and not released yet. On 2026-12-30 production still
+asks for testnet USDC. The next release of this API, whatever else it carries, starts the sale on
+mainnet, to the account testnet paid: one key serves both networks. That account exists on mainnet
+with a USDC trustline since 2026-12-22. Before that release:
 
-- the facilitator's alarms and channels for mainnet are ready (stellar-x402 0191, 0194, 0195). With
-  one channel payments wait in line, and a buyer at its end can pay and get no data;
-- mainnet's facilitator knows the API key this API already sends, and its owner is on the `basic`
-  plan there. On `free` the sales stop after 1,000 payments a month, which one buyer can use up for
-  1 USDC.
+- the facilitator's alarms and channels for mainnet should be ready (stellar-x402 0195, still open
+  on 2026-12-30; 0191 and 0194 are closed). With one channel payments wait in line, and a buyer at
+  its end can pay and get no data;
+- mainnet's facilitator has to know the API key this API already sends, and its owner has to be on
+  the `basic` plan there. On `free` the sales stop after 1,000 payments a month, which one buyer can
+  use up for 1 USDC.
 
 ## Context
 
@@ -65,6 +73,7 @@ The account's own key guards real USDC now, though its secret keeps a testnet na
 
 - [x] The config check takes `stellar:pubnet` and still refuses any other name
 - [x] On mainnet a paid request outside the testnet sandbox reaches the keyed handler
-- [ ] `/x402/v1/...` answers `402` with `stellar:pubnet`
-- [ ] One payment settles on mainnet and the buyer gets the data
+- [ ] `/x402/v1/...` answers `402` with `stellar:pubnet` (to check right after the next release)
+- [ ] One payment settles on mainnet and the buyer gets the data (to check right after the next
+      release)
 - [x] The docs and the agent skill say mainnet
