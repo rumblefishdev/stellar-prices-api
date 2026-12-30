@@ -2,8 +2,7 @@
 id: "0377"
 title: "BUG: assets with a price carry a token supply up to 10 days old"
 type: BUG
-status: active
-assignee: karolkow
+status: backlog
 related_adr: []
 related_tasks: ["0039", "0084"]
 tags: ["supply", "market-cap", "effort-small", "priority-medium"]
@@ -14,18 +13,25 @@ history:
     who: karolkow
     note: >
       Raised from a review of the alarms and data of 2026-12-24 to 2026-12-28.
+  - date: 2026-12-30
+    status: backlog
+    who: karolkow
+    note: >
+      Back to the backlog without an assignee, no code written. No user sees the market cap today:
+      it is in the database, but neither the API nor the site returns it. Worth taking once they do.
 ---
 
 # Assets with a price carry a token supply up to 10 days old
 
 ## Summary
 
-A user sees a market cap computed from a supply that can be 10 days old. The supply worker
+The market cap in the database is computed from a supply that can be 10 days old. The supply worker
 refreshes every classic asset in turn and gives no priority to the ones we show a price for.
 
-## Status: Active
+## Status: Backlog
 
-**Current state:** not started.
+**Current state:** not started. Measured on production, 2026-12-28: 2,923 classic assets have a price,
+so with a 12-hour age they would take about 29% of the worker's daily load.
 
 ## Context
 
