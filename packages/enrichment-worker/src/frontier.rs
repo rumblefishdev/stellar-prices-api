@@ -110,8 +110,8 @@ pub struct SweepSummary {
     /// Stale `exhausted` months re-confirmed against the data this run.
     pub months_rechecked: u32,
     /// Of those, how many still had candidates and were re-opened to `pending`.
-    /// Mostly months whose candles nothing can price yet: each is tried again on
-    /// every re-check. A backfill into a finished month counts here too.
+    /// Mostly months whose candles nothing can price yet: a later sweep tries
+    /// them again. A backfill into a finished month counts here too.
     pub months_reopened: u32,
 }
 
@@ -472,7 +472,7 @@ pub async fn run_historical_sweep(
                 month,
                 candidates = stats.candidates_before,
                 "historical sweep: re-opening an exhausted month — it still has \
-                 candles without a USD value, so the next sweep tries them again"
+                 candles without a USD value, so a later sweep tries them again"
             );
             frontier
                 .record(month, FrontierState::Pending, stats.candidates_before)

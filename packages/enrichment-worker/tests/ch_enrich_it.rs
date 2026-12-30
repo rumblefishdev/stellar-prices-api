@@ -2181,7 +2181,7 @@ async fn a_backfill_into_an_exhausted_month_reopens_it() {
     );
 }
 
-/// A month whose candles nothing can price is tried again on every re-check
+/// A month whose candles nothing can price is re-opened by every re-check
 /// (task 0376). That is routine, so the re-check logs no warning. The sweep that
 /// tries to price them and prices none still warns.
 #[tokio::test]
