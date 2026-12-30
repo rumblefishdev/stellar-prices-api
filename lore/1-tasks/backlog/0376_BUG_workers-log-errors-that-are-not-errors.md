@@ -2,10 +2,9 @@
 id: "0376"
 title: "BUG: the ledger processor and the enrichment worker log errors that are not errors"
 type: BUG
-status: active
-assignee: karolkow
+status: backlog
 related_adr: ["0292"]
-related_tasks: ["0064", "0367"]
+related_tasks: ["0064", "0367", "0154"]
 tags: ["observability", "clickhouse", "effort-small", "priority-low"]
 links: []
 history:
@@ -21,6 +20,12 @@ history:
     note: >
       The cause of the month's warning was not a new reference price: the month never changed. The log
       now says so, and a second false warning from the same re-check is gone.
+  - date: 2026-12-30
+    status: backlog
+    who: karolkow
+    note: >
+      Back to the backlog without an assignee: 0154 goes first. The code is written, reviewed and
+      green in CI, and waits unmerged in the draft PR #485.
 ---
 
 # The ledger processor and the enrichment worker log errors that are not errors
@@ -32,9 +37,14 @@ Two places fill the logs with problems that do not exist: the ledger processor l
 month "gained work" although nothing changed. A real error is hard to see among them. The data is
 correct in both cases.
 
-## Status: Active
+## Status: Backlog
 
-**Current state:** in review. The count after the release is still to be recorded.
+**Current state:** the code waits in the draft PR #485, not merged, so production still logs these
+errors. The sections below describe that PR. What is left: merge `develop` into its branch, merge the
+PR, release it, and record the count.
+
+0154 does not replace this task. It gives more candles a USD price, so fewer stay in an old month,
+but not zero, and it does not touch the cursor's read.
 
 ## Context
 
@@ -47,7 +57,7 @@ errors came from the explorer's queries. They started with the move to the box (
 2026-12-22, 11,772 on 2026-12-24.
 
 **2. The "gained work" warning.** A month is marked `exhausted` also when candles stay in it that
-nothing can price. A week later the re-check in `packages/enrichment-worker/src/frontier.rs` finds
+the worker cannot price: most have a quote asset it has no path for (0154). A week later the re-check in `packages/enrichment-worker/src/frontier.rs` finds
 those same candles, re-opens the month and said that it "gained work". Measured from 2026-12-14 to
 2026-12-28: 274 re-openings, and in the 144 with an earlier count to compare the number of candles was
 the same. None of the sweeps in that time priced a candle.
@@ -66,10 +76,12 @@ each one also warned "enriched 0 rows despite a non-empty backlog".
 
 ## Acceptance Criteria
 
-- [x] The cursor's read leaves no broken pipe error in ClickHouse's log, shown on a local
+The first three are met on the PR's branch, and open until it is merged.
+
+- [ ] The cursor's read leaves no broken pipe error in ClickHouse's log, shown on a local
       ClickHouse before and after
-- [x] A missing row still gives `Empty` and a failed query still gives `Read`
-- [x] A re-opened month is still re-opened and counted, and no longer logs a warning
+- [ ] A missing row still gives `Empty` and a failed query still gives `Read`
+- [ ] A re-opened month is still re-opened and counted, and no longer logs a warning
 - [ ] After the release, the daily count of broken pipe errors is recorded here
 
 ## The count after the release
