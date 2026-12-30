@@ -20,7 +20,8 @@ history:
     who: karolkow
     note: >
       The code is on develop (#480), not released yet: the next release starts the mainnet sale.
-      Closed before that release, so the two checks on production are still open below.
+      Closed before that release, so the two checks on production move to
+      stellar-x402 0196.
 ---
 
 # The paid routes sell for mainnet USDC
@@ -37,9 +38,8 @@ asks for testnet USDC. The next release of this API, whatever else it carries, s
 mainnet, to the account testnet paid: one key serves both networks. That account exists on mainnet
 with a USDC trustline since 2026-12-22. Before that release:
 
-- the facilitator's alarms and channels for mainnet should be ready (stellar-x402 0195, still open
-  on 2026-12-30; 0191 and 0194 are closed). With one channel payments wait in line, and a buyer at
-  its end can pay and get no data;
+- the facilitator's alarms and channels for mainnet should be ready. Its five channels are in use
+  since 2026-12-23 (stellar-x402 0195), so payments no longer wait in line for one;
 - mainnet's facilitator has to know the API key this API already sends, and its owner has to be on
   the `basic` plan there. On `free` the sales stop after 1,000 payments a month, which one buyer can
   use up for 1 USDC.
@@ -73,7 +73,7 @@ The account's own key guards real USDC now, though its secret keeps a testnet na
 
 - [x] The config check takes `stellar:pubnet` and still refuses any other name
 - [x] On mainnet a paid request outside the testnet sandbox reaches the keyed handler
-- [ ] `/x402/v1/...` answers `402` with `stellar:pubnet` (to check right after the next release)
-- [ ] One payment settles on mainnet and the buyer gets the data (to check right after the next
-      release)
+- [ ] `/x402/v1/...` answers `402` with `stellar:pubnet` (moved to stellar-x402 0196)
+- [ ] One payment settles on mainnet and the buyer gets the data (moved to stellar-x402
+      0196)
 - [x] The docs and the agent skill say mainnet
